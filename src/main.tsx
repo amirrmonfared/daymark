@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { useEffect, useCallback, useRef, useState, useLayoutEffect } from 'react'
 import {
   CalendarDays,
   Sun,
@@ -20,18 +20,17 @@ import {
   type Account,
   type Data,
   type Entry,
+  EventKind,
   type Plan,
   alerts,
-  tick,
   dayName,
   focusPlan,
   focusTotal,
   lengthText,
   mainAccount,
-  now,
   revision,
   slotPlan,
-  today,
+  localTime,
   uid,
   unavailable,
   updated,
@@ -40,13 +39,15 @@ import {
   when,
   messagePlan,
   preparation,
-} from './model.ts'
+} from '../shared/calendar/index.ts'
 import { IconButton, Logo, Mark, Mini, Modal, Tick, EntryRow } from './ui.tsx'
 import { CalendarView, type View } from './calendar.tsx'
 import { Assistant, type Pane, type Answer } from './assistant.tsx'
-import { EventForm, FocusSettings, SyncSettings, type Save } from './settings.tsx'
+import { EventForm, FocusSettings, SyncSettings, type Save } from './settings/index.ts'
 import { Guest } from './guest.tsx'
-import { api } from './api.ts'
+import { api, ApiError, messageOf } from './api.ts'
+import { Failure } from '../shared/contracts.ts'
+import { PairBrowser } from './pairing.tsx'
 import { Links } from './links.tsx'
 
 function useWidth(query: string) {
@@ -61,9 +62,9 @@ function useWidth(query: string) {
 }
 type Dialog =
   | { name: 'links' | 'search' | 'focus' }
-  | { name: 'sync'; start?: string }
+  | { name: 'sync'; start?: string; issue?: string }
   | { name: 'event'; item: Entry; existing?: Entry }
-function App({ data }: { data: Data }) {
+function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
   const mobile = useWidth('(max-width: 760px)')
   const compact = useWidth('(max-width: 1159px)')
   const small = useWidth('(max-width: 949px)')
@@ -81,9 +82,11 @@ function App({ data }: { data: Data }) {
       localStorage.setItem('daymark-theme', dark ? 'dark' : 'light')
     } catch {}
   }, [dark])
+  const at = localTime(s.zone)
+  const { today, now } = at
   const [day, changeDay] = useState(today)
   const [view, setView] = useState<View>(mobile ? 'Day' : 'Week')
-  const [modal, dialog] = useState<Dialog>()
+  const [modal, dialog] = useState<Dialog | undefined>(initialDialog)
   const [collapsed, collapse] = useState(false)
   const [left, nav] = useState(false)
   const [hidden, hide] = useState(false)
@@ -118,23 +121,23 @@ function App({ data }: { data: Data }) {
     undoable(withUndo)
     timer.current = window.setTimeout(() => setNotice(''), withUndo ? 6000 : 3600)
   }
-  function accept(update: Data) {
-    tick(update.zone)
+  const accept = useCallback((update: Data) => {
     set((prev) => (prev.version > update.version ? prev : update))
     setOffline(false)
-  }
-  async function mutate(path: string, body: object, label: string) {
+  }, [])
+  async function mutate(send: () => Promise<Data>, label: string) {
     if (pending.current) return false
     pending.current = true
     try {
-      const data = await api<Data>(path, { version: s.version, ...body })
+      const data = await send()
       accept(data)
       if (modal?.name !== 'links') close()
       toast(label, data.canUndo)
       return true
     } catch (err) {
-      toast((err as Error).message, false, true)
-      await api<Data>('state')
+      toast(messageOf(err), false, true)
+      await api
+        .state()
         .then(accept)
         .catch(() => setOffline(true))
       return false
@@ -142,10 +145,11 @@ function App({ data }: { data: Data }) {
       pending.current = false
     }
   }
-  const save: Save = (label, detail, patch) => mutate('edit', { patch, label, detail }, label)
+  const save: Save = (label, detail, patch) =>
+    mutate(() => api.edit({ version: s.version, patch, label, detail }), label)
   async function undo() {
     if (!s.canUndo) return
-    if (await mutate('undo', {}, 'Latest change undone')) {
+    if (await mutate(() => api.undo(s.version), 'Latest change undone')) {
       propose(undefined)
       showPane('brief')
     }
@@ -201,7 +205,7 @@ function App({ data }: { data: Data }) {
         start,
         duration: Math.min(60, 1440 - start),
         account: 'work',
-        kind: 'meeting',
+        kind: EventKind.Meeting,
 
         guests: [],
       },
@@ -268,7 +272,7 @@ function App({ data }: { data: Data }) {
       accounts: s.accounts.map((a) =>
         changed.some((e) => e.account === a.id) ? { ...a, show: true } : a,
       ),
-      focusVisible: s.focusVisible || changed.some((e) => e.kind === 'focus'),
+      focusVisible: s.focusVisible || changed.some((e) => e.kind === EventKind.Focus),
     })
     if (ok) {
       propose(undefined)
@@ -282,10 +286,9 @@ function App({ data }: { data: Data }) {
   }
   useEffect(() => {
     async function refresh() {
-      tick()
       if (document.hidden || pending.current || modal) return
       try {
-        accept(await api<Data>('state'))
+        accept(await api.state())
       } catch {
         setOffline(true)
       }
@@ -296,7 +299,7 @@ function App({ data }: { data: Data }) {
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
     }
-  }, [modal])
+  }, [modal, accept])
   useEffect(() => {
     setView(mobile ? 'Day' : 'Week')
     nav(false)
@@ -349,6 +352,7 @@ function App({ data }: { data: Data }) {
     <div className={'app ' + (sideVisible ? '' : 'noside ') + (assistantVisible ? '' : 'norail ')}>
       {((left && small) || (overlay && compact)) && (
         <button
+          type="button"
           aria-label="Close panel"
           className="shade"
           onClick={() => {
@@ -376,6 +380,7 @@ function App({ data }: { data: Data }) {
           <div className="sidescroll">
             <nav>
               <button
+                type="button"
                 className={pane !== 'inbox' || !assistantVisible ? 'active' : ''}
                 onClick={() => {
                   nav(false)
@@ -388,6 +393,7 @@ function App({ data }: { data: Data }) {
                 Calendar
               </button>
               <button
+                type="button"
                 className={pane === 'inbox' && assistantVisible ? 'active' : ''}
                 onClick={() => panel('inbox')}
               >
@@ -396,16 +402,16 @@ function App({ data }: { data: Data }) {
                 <span className="space" />
                 {queue.length > 0 && <span className="count">{queue.length}</span>}
               </button>
-              <button onClick={() => show({ name: 'links' })}>
+              <button type="button" onClick={() => show({ name: 'links' })}>
                 <Link2 />
                 Scheduling links
               </button>
-              <button onClick={() => show({ name: 'focus' })}>
+              <button type="button" onClick={() => show({ name: 'focus' })}>
                 <Headphones />
                 Focus time
               </button>
             </nav>
-            <Mini day={day} choose={choose} view={view} />
+            <Mini today={today} day={day} choose={choose} view={view} />
             <section className="calendars">
               <div className="row">
                 <strong>My calendars</strong>
@@ -417,6 +423,7 @@ function App({ data }: { data: Data }) {
               {s.accounts.map((a) => (
                 <div key={a.id} className="calrow row">
                   <button
+                    type="button"
                     className="row space"
                     data-tone={a.tone}
                     aria-pressed={a.show}
@@ -432,6 +439,7 @@ function App({ data }: { data: Data }) {
               ))}
               <div className="calrow row">
                 <button
+                  type="button"
                   className="row space"
                   data-tone="violet"
                   aria-pressed={s.focusVisible}
@@ -446,20 +454,24 @@ function App({ data }: { data: Data }) {
                   <Headphones size={15} />
                 </IconButton>
               </div>
-              <button className={'syncstatus row ' + (down ? 'alert' : '')} onClick={() => showSync()}>
+              <button
+                type="button"
+                className={'syncstatus row ' + (down ? 'alert' : '')}
+                onClick={() => showSync()}
+              >
                 {down ? <CloudOff size={14} /> : <RefreshCw size={13} />}
                 {down ? 'Check sync' : 'Manage sync'}
               </button>
             </section>
-            <button className="progress" onClick={() => show({ name: 'focus' })}>
+            <button type="button" className="progress" onClick={() => show({ name: 'focus' })}>
               <span className="row">
                 <b>Weekly focus</b>
                 <span className="space" />
                 <ArrowUpRight size={14} />
               </span>
               <span className="meter">
-                {Array.from({ length: 28 }, (_, i) => (
-                  <i key={i} className={i < Math.round((goal / s.goal) * 28) ? 'filled' : ''} />
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((step) => (
+                  <i key={step} className={step <= Math.round((goal / s.goal) * 28) ? 'filled' : ''} />
                 ))}
               </span>
               <small>
@@ -469,6 +481,7 @@ function App({ data }: { data: Data }) {
           </div>
           <div className="profile row">
             <button
+              type="button"
               className="profileUser row space"
               onClick={() => showSync()}
               aria-label="Settings and account sync"
@@ -555,7 +568,14 @@ function App({ data }: { data: Data }) {
         />
       )}
       {modal?.name === 'sync' && (
-        <SyncSettings s={s} save={save} close={close} start={modal.start} accept={accept} />
+        <SyncSettings
+          s={s}
+          issue={modal.issue}
+          save={save}
+          close={close}
+          start={modal.start}
+          accept={accept}
+        />
       )}
       {modal?.name === 'event' && (
         <EventForm
@@ -570,7 +590,9 @@ function App({ data }: { data: Data }) {
             return ok
           }}
           prep={(e) => stage(preparation(s, e))}
-          find={(e) => stage(slotPlan(s, week(Math.max(e.day, today)), e.duration, e))}
+          find={(e) =>
+            stage(slotPlan(s, { days: week(Math.max(e.day, today)), length: e.duration, entry: e }))
+          }
           compare={compare}
         />
       )}
@@ -598,7 +620,6 @@ function App({ data }: { data: Data }) {
         <Modal title="Search events" close={close}>
           <div className="stack">
             <input
-              autoFocus
               aria-label="Search by title, guest or calendar"
               value={query}
               onChange={(ev) => search(ev.target.value)}
@@ -628,27 +649,43 @@ function App({ data }: { data: Data }) {
           <div role={failed ? 'alert' : 'status'} className="toast row">
             {!failed && <Check size={16} />}
             {notice}
-            {canUndo && s.canUndo && !modal && <button onClick={undo}>Undo</button>}
+            {canUndo && s.canUndo && !modal && (
+              <button type="button" onClick={undo}>
+                Undo
+              </button>
+            )}
           </div>,
           (modal && document.querySelector('dialog[open] > div')) || document.body,
         )}
     </div>
   )
 }
-const root = createRoot(document.getElementById('root')!)
+const container = document.getElementById('root')
+if (!container) throw new Error('Missing calendar container.')
+const root = createRoot(container)
+window.addEventListener('daymark:locked', () => root.render(<PairBrowser />))
 async function load() {
   if (location.pathname.startsWith('/book/'))
     return root.render(<Guest id={location.pathname.slice(6)} />)
   try {
-    const data = await api<Data>('state')
-    tick(data.zone)
-    root.render(<App data={data} />)
-  } catch {
+    const data = await api.state()
+    const failed = location.hash === '#connection-failed'
+    if (failed) history.replaceState(null, '', '/')
+    const initialDialog: Dialog | undefined = failed
+      ? {
+          name: 'sync',
+          start: 'add',
+          issue: 'Connection incomplete. Check your app settings and try again in this browser.',
+        }
+      : undefined
+    root.render(<App data={data} initialDialog={initialDialog} />)
+  } catch (error) {
+    if (error instanceof ApiError && error.code === Failure.Unauthorized) return
     root.render(
       <div className="guest">
         <h2>Daymark is unavailable</h2>
         <p>Check that your local server is running.</p>
-        <button className="btn primary" onClick={load}>
+        <button type="button" className="btn primary" onClick={load}>
           Try again
         </button>
       </div>,

@@ -24,3 +24,4 @@ tmp/
 credentials*.json
 client_secret*.json
 oauth*.json
+release/

@@ -54,6 +54,7 @@ const notices =
     'react/LICENSE',
     'react-dom/LICENSE',
     'scheduler/LICENSE',
+    'zod/LICENSE',
     '@fontsource-variable/inter/LICENSE',
     'lucide-react/LICENSE',
   ]

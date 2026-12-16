@@ -18,14 +18,16 @@ Use Node.js 24.14 or newer and npm. No provider account, AI subscription or API 
 ```sh
 git clone https://github.com/amirrmonfared/daymark.git
 cd daymark
-npm ci
+npm ci --ignore-scripts
 npm run build
 npm start
 ```
 
-Open [your calendar](http://127.0.0.1:4178). Start with **New event**, import an `.ics` file from **Settings**, or ask Daymark to “Find 90 minutes tomorrow morning.” The first run creates empty Work and Personal calendars. The screenshots use fictional data.
+In a second terminal in the same folder, run `npm run pair`. Enter the single-use code at [your calendar](http://127.0.0.1:4178) within five minutes. Your browser stays paired for 30 days. Use `npm run revoke` to sign out all paired browsers.
 
-**Use a trusted single-user machine.** The owner dashboard listens on loopback and has no login. Local processes and other users of that machine can reach it. Never expose port 4178. Only the separate guest listener on port 4179 is designed for [sharing links over HTTPS](docs/hosting.md).
+Start with **New event**, import an `.ics` file from **Settings**, or ask Daymark to “Find 90 minutes tomorrow morning.” The first run creates empty Work and Personal calendars. The screenshots use fictional data.
+
+**Use a trusted single-user machine.** Browser pairing protects the local owner API. Anyone with access to the data directory can still administer the calendar. Never expose port 4178. Only the separate guest listener on port 4179 is designed for [sharing links over HTTPS](docs/hosting.md).
 
 ## What you can do
 
@@ -33,7 +35,7 @@ Open [your calendar](http://127.0.0.1:4178). Start with **New event**, import an
 | --- | --- |
 | Plan the week | Switch between day, workweek, seven days and agenda. Drag an event to preview a move. Pin important appointments and search by title, notes or guests. |
 | Protect focus | Choose a weekly target and preferred block size. Review the proposed blocks or schedule prep before a meeting. |
-| Connect accounts | Add multiple Google and Microsoft identities. Each contributes its primary calendar. Mail and write access are independent choices. |
+| Connect accounts | Set up Google and Microsoft in **Calendars & sync** and connect multiple identities. Each contributes its primary calendar. Mail and write access are independent choices. |
 | Separate work and home | Choose which calendars affect availability and which destinations receive a private Busy copy. Hiding an event does not make that time bookable. |
 | Triage requests | Review up to ten starred Gmail or flagged Outlook inbox messages per connected account. Turn a thread into a proposed meeting and preview a reply. |
 | Share availability | Make reusable or single-use links with buffers. Guests choose in their own zone, book against the latest schedule and download an iCalendar receipt. |
@@ -65,6 +67,8 @@ Daymark is an early single-owner application. Local events, availability rules, 
 
 - [Connect Google, Microsoft or a local model](docs/connections.md)
 - [Share guest pages, back up data and recover](docs/hosting.md)
+- [Install a verified build or roll back](docs/delivery.md)
+- [Engineering plan and acceptance criteria](docs/engineering-plan.md)
 - [Architecture and scheduling rules](docs/architecture.md)
 - [Contribute and run the test suite](CONTRIBUTING.md)
 - [Report a security issue](SECURITY.md)

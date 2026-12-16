@@ -1,18 +1,10 @@
-import { join } from 'node:path'
-import { homedir } from 'node:os'
+import { Access, configuration } from './config.ts'
 import { serve } from './http.ts'
 
 process.umask(0o077)
-const env = process.env
-const app = await serve({
-  dir: env.DAYMARK_DATA_DIR || join(homedir(), '.local', 'share', 'daymark'),
-  owner: env.DAYMARK_OWNER || 'My calendar',
-  zone: env.DAYMARK_ZONE || Intl.DateTimeFormat().resolvedOptions().timeZone,
-  ownerPort: Number(env.DAYMARK_PORT || 4178),
-  guestPort: Number(env.DAYMARK_GUEST_PORT || 4179),
-  publicOrigin: env.DAYMARK_PUBLIC_ORIGIN,
-  poll: true,
-})
+const options = configuration(process.env)
+const app = await serve(options)
 console.log('Daymark · private calendar ' + app.ownerOrigin)
-console.log('Guest links · ' + (env.DAYMARK_PUBLIC_ORIGIN || app.guestOrigin))
+if (options.access === Access.Paired) console.log('Run npm run pair to connect a browser.')
+console.log('Guest links · ' + (options.publicOrigin || app.guestOrigin))
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close())

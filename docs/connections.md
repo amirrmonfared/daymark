@@ -2,14 +2,16 @@
 
 Local calendars work immediately. Each provider requires your own OAuth web application. Register the redirects on the machine that runs Daymark. There is no shared OAuth service.
 
-Copy [the environment example](../.env.example) to `.env` once. Keep it private. After editing it, restart `npm start`. If you change the owner port, change the redirect port too.
+Pair the browser, then open **Calendars & sync → Add calendar** and choose **Set up Google Calendar** or **Set up Microsoft Outlook**. Copy the redirect URI exactly as shown. Complete the steps below in the same browser. Save the client ID and secret on the setup screen. Daymark encrypts the saved pair on this host. Saving makes **Connect** available immediately. Each identity still requires separate consent. One registration per provider can serve several identities.
+
+Alternatively, set both environment variables for a provider in a private `.env` using [the example](../.env.example) and restart. A complete environment pair takes precedence over a saved registration and disables browser edits for that provider. If you change the owner port or hostname, update the redirect URI too. Changing an app registration can invalidate old grants. Disconnect affected accounts first. Use the settings button next to a configured provider to replace or remove stored credentials.
 
 ## Google Calendar and Gmail
 
 1. Create a Google Cloud project, enable the Calendar API, and enable the Gmail API only if you want inbox access.
 2. Configure consent and add your account as a test user if applicable. Create a **Web application** OAuth client using [Google's server-side OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
-3. Add `http://127.0.0.1:4178/oauth/calendar` as an authorized redirect URI. Put the client ID and client secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
-4. In Daymark, choose **My calendars → + → Google Calendar**. Start with read-only access. Select the account and approve the displayed scopes. Repeat for another identity.
+3. Add `http://127.0.0.1:4178/oauth/calendar` as an authorized redirect URI. Save the client ID and secret in Daymark or set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. In Daymark, choose **My calendars → + → Connect Google Calendar**. Start with read-only access. Select the account and approve the displayed scopes. Repeat for another identity.
 
 The client requests email identity and `calendar.events.readonly`, or `calendar.events` for writes. Optional `gmail.readonly` permits reading mail. Daymark asks for the first ten messages carrying both INBOX and STARRED labels and fetches sender, subject and available snippets. Google may require renewed consent or verification depending on the project and audience.
 
@@ -19,8 +21,8 @@ See [calendar scopes](https://developers.google.com/workspace/calendar/api/auth)
 
 1. In Microsoft Entra, register an app for the organizational and personal accounts you intend to use. The current connector uses the common authority. Check your organization's consent policy.
 2. Configure a **Web** redirect for `http://127.0.0.1:4178/oauth/outlook`. Microsoft documents loopback HTTP configuration through the application manifest in its [redirect URI guide](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url). Use the exact scheme, port and path.
-3. Add delegated `User.Read`, `offline_access` and `Calendars.Read`. Enable `Calendars.ReadWrite` for publishing and `Mail.Read` for the inbox only if needed. Create a client secret and set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` to the application ID and secret value.
-4. Choose **My calendars → + → Microsoft Outlook**. Choose mail or write access before connecting. Repeat for each additional account.
+3. Add delegated `User.Read`, `offline_access` and `Calendars.Read`. Enable `Calendars.ReadWrite` for publishing and `Mail.Read` for the inbox only if needed. Save the application ID and secret value in Daymark or set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`. Use the value shown when creating the secret.
+4. Choose **My calendars → + → Connect Microsoft Outlook**. Choose mail or write access before connecting. Repeat for each additional account.
 
 Daymark uses [delegated authorization](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), [calendarView](https://learn.microsoft.com/en-us/graph/api/user-list-calendarview?view=graph-rest-1.0) and optional [flagged inbox messages](https://learn.microsoft.com/en-us/graph/api/user-list-messages?view=graph-rest-1.0).
 

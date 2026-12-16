@@ -7,12 +7,20 @@ Small, focused changes are welcome. For a change to provider permissions, schedu
 Use Node.js 24.14 or newer. After cloning, install dependencies and build once.
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run build
 npm start
 ```
 
-Set `DAYMARK_DATA_DIR` to a separate private directory for development. Keep real calendars and credentials out of fixtures. Rebuild after client changes. Restart after server or environment changes.
+Before starting, set `DAYMARK_DATA_DIR` to a separate private directory for development. Run `npm run pair` in another terminal with that same directory to open the owner UI. Keep real calendars and credentials out of fixtures. Rebuild after client changes. Restart after server or environment changes.
+
+## Engineering conventions
+
+- Describe the user-visible invariant and add a focused test first. Pass the clock or provider transport to the operation that uses it. Keep test state local to each fixture.
+- Use strict TypeScript and [erasable syntax](https://nodejs.org/api/typescript.html). Name domain values once, infer wire types from schemas, validate untrusted data and handle each outcome explicitly. Preserve existing serialized values.
+- Keep scheduling logic in plain functions. Components own interaction and rendering. HTTP handlers parse requests, authorize the caller and call an operation. Define small interfaces at the consumer when behavior varies. Keep SQLite in storage and provider-specific payloads in their adapters.
+- Extend [both provider scenarios](tests/providers.test.mjs) for changes to shared sync behavior. Include incomplete results, retries and what the destination actually receives.
+- Prefer a direct function to a single-implementation abstraction. Document a decision where its consequences are hard to infer. Keep setup, recovery and data-retention instructions current.
 
 ## Checks
 
@@ -24,6 +32,8 @@ npm test
 npx playwright install webkit
 npm run test:ui
 ```
+
+The check step runs Prettier, Biome and an import check over the runtime graph. The build runs the strict TypeScript compiler. For distribution changes run `npm run package` and `npm run test:package`. See [delivery](docs/delivery.md) for promotion and rollback.
 
 Linux CI runs the same suite in WebKit and Chromium under Xvfb. To run the Chromium variant locally, install the Playwright Chromium runtime and use `DAYMARK_BROWSER=chromium npm run test:ui`.
 

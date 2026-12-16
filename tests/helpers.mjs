@@ -1,12 +1,16 @@
+import { DatabaseSync } from 'node:sqlite'
+import { sessions } from '../server/storage/sessions.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serve } from '../server/http.ts'
-import { today, monday } from '../src/model.ts'
+import { localTime, monday } from '../shared/calendar/index.ts'
 
 export const dir = () => mkdtempSync(join(tmpdir(), 'daymark-test-'))
 export const fixture = async (t, params = {}) => {
   const options = {
+    access: 'local',
+    env: {},
     ownerPort: 0,
     guestPort: 0,
     dir: dir(),
@@ -21,6 +25,14 @@ export const fixture = async (t, params = {}) => {
   }
   t?.after(stop)
   const fixture = {
+    newCode() {
+      const db = new DatabaseSync(join(options.dir, 'daymark.sqlite'))
+      try {
+        return sessions(db).issue()
+      } finally {
+        db.close()
+      }
+    },
     async restart() {
       await app.close()
       app = await serve(options)
@@ -47,7 +59,7 @@ export const request = (url, input) =>
 export const event = (opts = {}) => ({
   id: crypto.randomUUID(),
   title: 'Private review',
-  day: monday(today) + 7,
+  day: monday(localTime('UTC').today) + 7,
   start: 600,
   duration: 60,
   kind: 'meeting',

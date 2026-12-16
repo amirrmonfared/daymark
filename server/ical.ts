@@ -1,12 +1,28 @@
 import ICAL from 'ical.js'
 import { createHash } from 'node:crypto'
-import { type Entry, type Snapshot, project, dayOffset, iso, today } from '../src/model.ts'
+import {
+  type Entry,
+  EventKind,
+  Provider,
+  type Snapshot,
+  project,
+  dayOffset,
+  iso,
+  localTime,
+  Limits,
+} from '../shared/calendar/index.ts'
 import { instant, interval, split } from './time.ts'
-import { check, Problem } from './store.ts'
+import { check, Problem } from './problem.ts'
 
-export function parseCalendar(value: string, account: string, s: Snapshot) {
+export function parseCalendar(
+  value: string,
+  account: string,
+  s: Pick<Snapshot, 'accounts' | 'zone'>,
+  at = localTime(s.zone),
+) {
+  const { today } = at
   check(
-    s.accounts.some((a) => a.id === account && a.provider === 'local'),
+    s.accounts.some((a) => a.id === account && a.provider === Provider.Local),
     'Import into a local calendar.',
   )
   try {
@@ -46,14 +62,14 @@ export function parseCalendar(value: string, account: string, s: Snapshot) {
       if (Date.parse(end) <= Date.parse(start)) return
       for (const time of split(start, end, s.zone)) {
         if (recurring && (time.day < today - 30 || time.day > today + 365)) continue
-        check(events.length < 5000, 'Import up to 5,000 entries at a time.')
+        check(events.length < Limits.importEntries, 'Import up to 5,000 entries at a time.')
         const key = [account, e.uid || e.summary, start, time.day].join('|')
         events.push({
           id: 'ics_' + createHash('sha256').update(key).digest('hex'),
           account,
           title: (e.summary || 'Busy').trim().slice(0, 200) || 'Busy',
           ...time,
-          kind: 'meeting',
+          kind: EventKind.Meeting,
           guests: [],
         })
       }

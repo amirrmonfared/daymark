@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft,
@@ -11,14 +12,15 @@ import {
 } from 'lucide-react'
 import {
   type Entry,
+  EventKind,
+  Provider,
   type Snapshot,
   type Choice,
   dayName,
   date,
   clock,
   range,
-  today,
-  now,
+  localTime,
   week,
   mainAccount,
   visible,
@@ -27,10 +29,11 @@ import {
   overlap,
   alerts,
   summary,
-} from './model.ts'
+} from '../shared/calendar/index.ts'
 import { IconButton, Select, Logo, EventIcon, Attendees, EntryRow, AgentIcon } from './ui.tsx'
 
-export type View = 'Week' | '7 days' | 'Day' | 'Agenda'
+const views = z.enum(['Day', 'Week', '7 days', 'Agenda'])
+export type View = z.infer<typeof views>
 type Props = {
   s: Snapshot
   day: number
@@ -74,6 +77,8 @@ export function CalendarView({
   reveal,
   incoming,
 }: Props) {
+  const at = localTime(s.zone)
+  const { today, now } = at
   const request = alerts(s)[0]
   const decision = request ? summary(s, request) : undefined
   const scroll = useRef<HTMLDivElement>(null)
@@ -96,6 +101,7 @@ export function CalendarView({
   const step = view === 'Day' ? 1 : 7
   const month = dayName(day, { month: mobile ? 'short' : 'long', year: 'numeric' })
   const anchor = preview && proposed ? preview.changes.find((c) => c.after)?.after : undefined
+  const visibleAnchor = anchor && days.includes(anchor.day)
   useEffect(() => {
     const sc = scroll.current
     if (!sc || view === 'Agenda') return
@@ -104,12 +110,10 @@ export function CalendarView({
       (c) => !c.after || ((c.after.start + c.after.duration) / 60 - firstHour) * unit < sc.clientHeight,
     )
     const top =
-      anchor && !fit && days.includes(anchor.day)
-        ? Math.max(0, (anchor.start / 60 - firstHour - 1) * unit)
-        : 0
+      anchor && !fit && visibleAnchor ? Math.max(0, (anchor.start / 60 - firstHour - 1) * unit) : 0
     sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight, top)
-  }, [view, day, firstHour, anchor])
-  function closest(el: HTMLDivElement, y: number) {
+  }, [view, day, firstHour, anchor, visibleAnchor, preview])
+  function closest(el: HTMLElement, y: number) {
     const bounds = el.getBoundingClientRect()
     return Math.max(
       firstHour * 60,
@@ -152,7 +156,7 @@ export function CalendarView({
             <IconButton label="Previous period" onClick={showPrev}>
               <ChevronLeft />
             </IconButton>
-            <button className="btn quiet" onClick={() => choose(today)}>
+            <button type="button" className="btn quiet" onClick={() => choose(today)}>
               Today
             </button>
             <IconButton label="Next period" onClick={showNext}>
@@ -168,14 +172,19 @@ export function CalendarView({
           <Select
             aria-label="Calendar view"
             value={view}
-            onChange={(e) => setView(e.target.value as View)}
+            onChange={(e) => setView(views.parse(e.target.value))}
           >
-            {['Day', 'Week', '7 days', 'Agenda'].map((v) => (
+            {views.options.map((v) => (
               <option key={v}>{v}</option>
             ))}
           </Select>
         )}
-        <button className="btn primary create" onClick={() => add(day)} aria-label="New event">
+        <button
+          type="button"
+          className="btn primary create"
+          onClick={() => add(day)}
+          aria-label="New event"
+        >
           <Plus />
           {!mobile && 'New event'}
         </button>
@@ -190,7 +199,7 @@ export function CalendarView({
           <IconButton label="Previous period" onClick={showPrev}>
             <ChevronLeft />
           </IconButton>
-          <button className="btn quiet" onClick={() => choose(today)}>
+          <button type="button" className="btn quiet" onClick={() => choose(today)}>
             Today
           </button>
           <IconButton label="Next period" onClick={showNext}>
@@ -200,7 +209,7 @@ export function CalendarView({
           <Select
             aria-label="Calendar view"
             value={view}
-            onChange={(e) => setView(e.target.value as View)}
+            onChange={(e) => setView(views.parse(e.target.value))}
           >
             <option>Day</option>
             <option>Agenda</option>
@@ -209,16 +218,16 @@ export function CalendarView({
       )}
       {preview && (
         <div className="planstrip row">
-          <button className="row" onClick={reveal}>
+          <button type="button" className="row" onClick={reveal}>
             <AgentIcon />
             Review {preview.changes.length} {preview.changes.length === 1 ? 'change' : 'changes'}
           </button>
           <span className="space" />
           <div className="segment">
-            <button aria-pressed={!proposed} onClick={() => proposed && togglePlan()}>
+            <button type="button" aria-pressed={!proposed} onClick={() => proposed && togglePlan()}>
               Current
             </button>
-            <button aria-pressed={proposed} onClick={() => !proposed && togglePlan()}>
+            <button type="button" aria-pressed={proposed} onClick={() => !proposed && togglePlan()}>
               Proposed
             </button>
           </div>
@@ -228,6 +237,7 @@ export function CalendarView({
         <div className="daystrip">
           {week(day, 7).map((d) => (
             <button
+              type="button"
               key={d}
               aria-current={d === today ? 'date' : undefined}
               aria-pressed={d === day}
@@ -243,9 +253,9 @@ export function CalendarView({
         </div>
       )}
       {incoming && decision && (
-        <button className="compactDecision row" onClick={incoming}>
+        <button type="button" className="compactDecision row" onClick={incoming}>
           <Logo
-            name={mainAccount(s, request.via).provider === 'calendar' ? 'gmail' : 'outlook'}
+            name={mainAccount(s, request.via).provider === Provider.Google ? 'gmail' : 'outlook'}
             size={18}
           />
           <span className="column space">
@@ -300,6 +310,7 @@ export function CalendarView({
             </span>
             {days.map((d) => (
               <button
+                type="button"
                 key={d}
                 className={'dayname ' + (d === today ? 'current' : '')}
                 onClick={() => {
@@ -318,9 +329,9 @@ export function CalendarView({
               style={{ gridTemplateColumns: 'var(--gutter) repeat(' + days.length + ', minmax(0,1fr))' }}
             >
               <div className="hours">
-                {Array.from({ length: lastHour - firstHour }, (_, i) => (
-                  <div key={i} className="hour">
-                    <span>{clock((i + firstHour) * 60)}</span>
+                {Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i).map((hour) => (
+                  <div key={hour} className="hour">
+                    <span>{clock(hour * 60)}</span>
                   </div>
                 ))}
                 {days.includes(today) && (
@@ -335,15 +346,13 @@ export function CalendarView({
               {days.map((d) => {
                 const events = entries.filter((e) => e.day === d)
                 return (
-                  <div
+                  <section
+                    aria-label={dayName(d)}
                     key={d}
                     className={
                       'lane ' + (d === today ? 'current' : '') + (d - week(d)[0] > 4 ? ' weekend' : '')
                     }
-                    onClick={(ev) => {
-                      if (ev.currentTarget === ev.target && !preview)
-                        add(d, closest(ev.currentTarget, ev.clientY))
-                    }}
+
                     onDragOver={(ev) => {
                       if (drag) {
                         ev.preventDefault()
@@ -357,6 +366,17 @@ export function CalendarView({
                       setDrag(undefined)
                     }}
                   >
+                    {!preview && (
+                      <button
+                        type="button"
+                        className="lane-add"
+                        aria-label={'Add event on ' + dayName(d)}
+                        onClick={(ev) => {
+                          const lane = ev.currentTarget.parentElement
+                          if (lane) add(d, ev.detail === 0 ? undefined : closest(lane, ev.clientY))
+                        }}
+                      />
+                    )}
                     {preview &&
                       proposed &&
                       before
@@ -373,8 +393,7 @@ export function CalendarView({
                       const width = 100 / parallels.length
                       const pinned = !!e.pinned
                       const small = e.duration <= 45
-                      const title =
-                        e.kind === 'focus' && e.title === 'Focus time' ? 'Focus time' : e.title
+                      const title = e.title
                       const hint = [
                         title,
                         range(e),
@@ -386,10 +405,13 @@ export function CalendarView({
                         .join(' · ')
                       return (
                         <button
+                          type="button"
                           key={e.id}
                           title={hint}
                           aria-label={dayName(d) + ' · ' + hint + (isNew ? ' · Proposed' : '')}
-                          data-tone={e.kind === 'focus' ? 'violet' : mainAccount(s, e.account).tone}
+                          data-tone={
+                            e.kind === EventKind.Focus ? 'violet' : mainAccount(s, e.account).tone
+                          }
                           data-id={e.id}
                           className={[
                             'event',
@@ -405,7 +427,7 @@ export function CalendarView({
                             left: 'calc(' + parallels.indexOf(e) * width + '% + 3px)',
                             width: 'calc(' + width + '% - 6px)',
                           }}
-                          draggable={!pinned && !preview && !ended(e) && !mobile}
+                          draggable={!pinned && !preview && !ended(e, at) && !mobile}
                           onDragStart={(ev) => {
                             ev.dataTransfer.setData('text/plain', e.id)
                             setDrag(e)
@@ -449,7 +471,7 @@ export function CalendarView({
                         style={{ top: 'calc(var(--hour) * ' + (now / 60 - firstHour) + ')' }}
                       />
                     )}
-                  </div>
+                  </section>
                 )
               })}
             </div>

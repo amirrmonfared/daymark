@@ -6,16 +6,15 @@ import {
   bookable,
   rejection,
   clock,
-  now,
   dayName,
   minutes,
   mainAccount,
   unavailable,
-  today,
+  localTime,
   uid,
-} from './model.ts'
+} from '../shared/calendar/index.ts'
 import { Logo, Modal, Select, Toggle, IconButton } from './ui.tsx'
-import type { Save } from './settings.tsx'
+import type { Save } from './settings/index.ts'
 
 type Props = { s: Data; save: Save; close: () => void }
 export function Links({
@@ -25,6 +24,8 @@ export function Links({
   show,
   toast,
 }: Props & { show: (id: string) => void; toast: (t: string) => void }) {
+  const at = localTime(s.zone)
+  const { today, now } = at
   const [earlier, showEarlier] = useState(false)
   const [diagnose, inspect] = useState<LinkSpec>()
   const [selectedDay, pickDay] = useState(today)
@@ -32,7 +33,7 @@ export function Links({
   const [copy, setCopy] = useState('')
   const [error, setError] = useState('')
   const change = (p: Partial<LinkSpec>) => {
-    setForm({ ...form!, ...p })
+    if (form) setForm({ ...form, ...p })
     setError('')
   }
   const used = (l: LinkSpec) => l.once && s.events.some((e) => e.link === l.id)
@@ -48,7 +49,7 @@ export function Links({
       <Modal title="Check availability" close={close} wide>
         <div className="stack gap12">
           <div className="row">
-            <button className="link" onClick={() => inspect(undefined)}>
+            <button type="button" className="link" onClick={() => inspect(undefined)}>
               <ArrowLeft size={15} />
               All links
             </button>
@@ -79,9 +80,9 @@ export function Links({
               value={selectedDay}
               onChange={(ev) => pickDay(+ev.target.value)}
             >
-              {Array.from({ length: 14 }, (_, i) => (
-                <option key={i} value={today + i}>
-                  {dayName(today + i)} · {s.zone}
+              {Array.from({ length: 14 }, (_, i) => today + i).map((date) => (
+                <option key={date} value={date}>
+                  {dayName(date)} · {s.zone}
                 </option>
               ))}
             </Select>
@@ -90,7 +91,7 @@ export function Links({
           </div>
           <div className="diagnostics">
             {!!past.length && (
-              <button className="link subtle" onClick={() => showEarlier(!earlier)}>
+              <button type="button" className="link subtle" onClick={() => showEarlier(!earlier)}>
                 {earlier ? 'Hide' : 'Show'} {past.length} earlier starts · 1 hour notice required
               </button>
             )}
@@ -110,6 +111,7 @@ export function Links({
           </div>
           <div className="row">
             <button
+              type="button"
               className="btn quiet"
               onClick={() => {
                 setForm(l)
@@ -121,7 +123,7 @@ export function Links({
               Edit rules
             </button>
             <span className="space" />
-            <button className="btn primary" onClick={() => show(l.id)}>
+            <button type="button" className="btn primary" onClick={() => show(l.id)}>
               <Eye />
               Guest view
             </button>
@@ -239,110 +241,112 @@ export function Links({
               Back
             </button>
             <span className="space" />
-            <button className="btn primary">Save link</button>
+            <button type="submit" className="btn primary">
+              Save link
+            </button>
           </div>
         </form>
       ) : (
-        <>
-          <div className="stack">
-            <div className="row linkintro">
-              <p className="sub space">Each link uses one organizer and checks your busy calendars.</p>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  setForm({
-                    id: uid(),
-                    name: '',
-                    account: 'work',
-                    length: 30,
-                    buffer: 15,
-                    from: 540,
-                    until: 1020,
-                    once: false,
-                    active: true,
-                  })
-                  setError('')
-                }}
-              >
-                <Plus />
-                New link
-              </button>
-            </div>
-            {s.links.map((l) => {
-              const a = mainAccount(s, l.account)
-              const status = used(l)
-                ? 'Used'
-                : !l.active
-                  ? 'Paused'
-                  : unavailable(s, l.account)
-                    ? 'Check sync'
-                    : l.once
-                      ? 'One-off'
-                      : 'Reusable'
-              return (
-                <div key={l.id} className="linkitem row">
-                  <span className="badge" data-tone={a.tone}>
-                    <Logo name={a.provider} size={20} />
-                  </span>
-                  <div className="space column">
-                    <b>{l.name}</b>
-                    <small>
-                      {l.length} min · {status} · {a.address}
-                    </small>
-                  </div>
-                  <div className="row">
-                    <button
-                      className="link"
-                      aria-label={'Availability for ' + l.name}
-                      onClick={() => {
-                        pickDay(today)
-                        inspect(l)
-                      }}
-                    >
-                      <SearchCheck size={16} />
-                      Check times
-                    </button>
-                    <IconButton label={'Edit ' + l.name} onClick={() => setForm(l)}>
-                      <Pencil />
-                    </IconButton>
-                    <IconButton
-                      label={'Copy link for ' + l.name}
-                      onClick={async () => {
-                        const url = s.capabilities.guest + '/book/' + l.id
-                        try {
-                          await navigator.clipboard.writeText(url)
-                          toast(
-                            s.capabilities.localOnly ? 'Link copied · this device only' : 'Link copied',
-                          )
-                        } catch {
-                          setCopy(url)
-                        }
-                      }}
-                    >
-                      <Copy />
-                    </IconButton>
-                    <button className="btn quiet" onClick={() => show(l.id)}>
-                      <Eye />
-                      Preview
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-            {copy && (
-              <label>
-                Copy this scheduling link
-                <input readOnly onFocus={(e) => e.target.select()} value={copy} />
-              </label>
-            )}
-            <small className="row">
-              <LockKeyhole size={15} />
-              {s.capabilities.localOnly
-                ? 'Links currently work on this device. Configure DAYMARK_PUBLIC_ORIGIN to share externally.'
-                : 'Anyone with an active link can book. Only free times are shown.'}
-            </small>
+        <div className="stack">
+          <div className="row linkintro">
+            <p className="sub space">Each link uses one organizer and checks your busy calendars.</p>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setForm({
+                  id: uid(),
+                  name: '',
+                  account: 'work',
+                  length: 30,
+                  buffer: 15,
+                  from: 540,
+                  until: 1020,
+                  once: false,
+                  active: true,
+                })
+                setError('')
+              }}
+            >
+              <Plus />
+              New link
+            </button>
           </div>
-        </>
+          {s.links.map((l) => {
+            const a = mainAccount(s, l.account)
+            const status = used(l)
+              ? 'Used'
+              : !l.active
+                ? 'Paused'
+                : unavailable(s, l.account)
+                  ? 'Check sync'
+                  : l.once
+                    ? 'One-off'
+                    : 'Reusable'
+            return (
+              <div key={l.id} className="linkitem row">
+                <span className="badge" data-tone={a.tone}>
+                  <Logo name={a.provider} size={20} />
+                </span>
+                <div className="space column">
+                  <b>{l.name}</b>
+                  <small>
+                    {l.length} min · {status} · {a.address}
+                  </small>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={'Availability for ' + l.name}
+                    onClick={() => {
+                      pickDay(today)
+                      inspect(l)
+                    }}
+                  >
+                    <SearchCheck size={16} />
+                    Check times
+                  </button>
+                  <IconButton label={'Edit ' + l.name} onClick={() => setForm(l)}>
+                    <Pencil />
+                  </IconButton>
+                  <IconButton
+                    label={'Copy link for ' + l.name}
+                    onClick={async () => {
+                      const url = s.capabilities.guest + '/book/' + l.id
+                      try {
+                        await navigator.clipboard.writeText(url)
+                        toast(
+                          s.capabilities.localOnly ? 'Link copied · this device only' : 'Link copied',
+                        )
+                      } catch {
+                        setCopy(url)
+                      }
+                    }}
+                  >
+                    <Copy />
+                  </IconButton>
+                  <button type="button" className="btn quiet" onClick={() => show(l.id)}>
+                    <Eye />
+                    Preview
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+          {copy && (
+            <label>
+              Copy this scheduling link
+              <input readOnly onFocus={(e) => e.target.select()} value={copy} />
+            </label>
+          )}
+          <small className="row">
+            <LockKeyhole size={15} />
+            {s.capabilities.localOnly
+              ? 'Links currently work on this device. Configure DAYMARK_PUBLIC_ORIGIN to share externally.'
+              : 'Anyone with an active link can book. Only free times are shown.'}
+          </small>
+        </div>
       )}
     </Modal>
   )

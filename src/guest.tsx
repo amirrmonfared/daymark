@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Clock3, Globe2, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react'
 import { Mark, Dawn, Select } from './ui.tsx'
-import { api } from './api.ts'
+import { api, messageOf } from './api.ts'
 
-type Page = {
-  owner: string
-  title: string
-  zone: string
-  length: number
-  rules: string
-  slots: string[]
-}
-
+import type { BookingPage as Page } from '../shared/contracts.ts'
 function download(page: Page, start: string, id: string) {
   const utc = (t: number) => new Date(t).toISOString().replaceAll(/[-:]/g, '').split('.')[0] + 'Z'
   const summary = (page.title + ' with ' + page.owner)
@@ -46,12 +38,12 @@ export function Guest({ id }: { id: string }) {
   const [time, select] = useState('')
   const [booked, setBooked] = useState('')
   const [sending, setSending] = useState(false)
-  const path = 'book/' + id
   useEffect(() => {
-    api<Page>(path)
+    api
+      .availability(id)
       .then(setPage)
       .catch((err) => setError(err.message))
-  }, [path])
+  }, [id])
   const fmt = (at: string, opts: Intl.DateTimeFormatOptions) =>
     new Date(at).toLocaleString('en-GB', { ...opts, timeZone: zone })
   const slots = page?.slots || []
@@ -115,7 +107,11 @@ export function Guest({ id }: { id: string }) {
                   <p>
                     {key(time)} at {clock(time)} · {zone}
                   </p>
-                  <button className="btn primary" onClick={() => download(page, time, booked)}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => download(page, time, booked)}
+                  >
                     Add to calendar
                   </button>
                   <small>Save this event now. No email confirmation is sent.</small>
@@ -123,7 +119,7 @@ export function Guest({ id }: { id: string }) {
               ) : error ? (
                 <>
                   <h2>{error}</h2>
-                  <button className="link" onClick={() => location.reload()}>
+                  <button type="button" className="link" onClick={() => location.reload()}>
                     Refresh times
                   </button>
                 </>
@@ -135,21 +131,21 @@ export function Guest({ id }: { id: string }) {
                     setSending(true)
                     const form = new FormData(ev.currentTarget)
                     try {
-                      const result = await api<{ id: string }>(path, {
-                        name: form.get('name'),
-                        email: form.get('email'),
+                      const result = await api.book(id, {
+                        name: String(form.get('name')),
+                        email: String(form.get('email')),
                         start: time,
                         rules: page.rules,
                       })
                       setBooked(result.id)
                     } catch (e) {
-                      setError((e as Error).message)
+                      setError(messageOf(e))
                     } finally {
                       setSending(false)
                     }
                   }}
                 >
-                  <button className="link" type="button" onClick={() => select('')} disabled={sending}>
+                  <button type="button" className="link" onClick={() => select('')} disabled={sending}>
                     <ArrowLeft size={16} /> Choose another time
                   </button>
                   <h2>
@@ -166,7 +162,7 @@ export function Guest({ id }: { id: string }) {
                   <small>
                     Your contact details go to the host. You can download the event after booking.
                   </small>
-                  <button className="btn action" disabled={sending}>
+                  <button type="submit" className="btn action" disabled={sending}>
                     Confirm booking <ArrowRight />
                   </button>
                 </form>
@@ -176,6 +172,7 @@ export function Guest({ id }: { id: string }) {
                   <div className="datepick">
                     {dates.map(([date, t]) => (
                       <button
+                        type="button"
                         key={date}
                         aria-label={date}
                         aria-pressed={date === chosen}
@@ -191,7 +188,7 @@ export function Guest({ id }: { id: string }) {
                     {slots
                       .filter((t) => key(t) === chosen)
                       .map((t) => (
-                        <button key={t} className="btn quiet" onClick={() => select(t)}>
+                        <button type="button" key={t} className="btn quiet" onClick={() => select(t)}>
                           {clock(t)}
                         </button>
                       ))}

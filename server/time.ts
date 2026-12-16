@@ -1,5 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill'
-import { dayOffset, iso, type Entry } from '../src/model.ts'
+import { dayOffset, iso, type Entry } from '../shared/calendar/index.ts'
 
 // Reject ambiguous and nonexistent local appointments instead of silently shifting them.
 export function instant(zone: string, day: number, minute: number) {

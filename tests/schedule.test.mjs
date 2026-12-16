@@ -2,8 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, event, request, link, headers } from './helpers.mjs'
 import {
-  tick,
-  today,
+  localTime,
   initial,
   focusPlan,
   validate,
@@ -12,7 +11,7 @@ import {
   slotPlan,
   dayOffset,
   project,
-} from '../src/model.ts'
+} from '../shared/calendar/index.ts'
 import { instant, split } from '../server/time.ts'
 import { parseCalendar, exportCalendar } from '../server/ical.ts'
 
@@ -84,19 +83,19 @@ test('provider control fields and remote IDs cannot be fabricated by an edit', a
   assert.equal((await f.edit(1, { events: [event({ start: 1435 })] })).status, 409)
 })
 test('focus suggestions respect pinned meetings, stale revisions and offline sources', () => {
-  tick('UTC', new Date('2030-01-07T08:30:00Z'))
+  const at = localTime('UTC', new Date('2030-01-07T08:30:00Z'))
+  const { today } = at
   const s = initial()
   s.events = [event({ pinned: true, day: today, start: 540, duration: 180 })]
-  const plan = focusPlan(s, today)
+  const plan = focusPlan(s, today, at)
   const changes = plan.options[0].changes
   assert.equal(changes[0].after.start, 720)
   assert.equal(validate(s, changes, plan.revision), '')
   assert.equal(updated(s.events, changes).length, 6)
   s.accounts[1].online = false
   assert.match(validate(s, changes, plan.revision), /changed/)
-  assert.equal(slotPlan(s, [today], 60).options.length, 0)
-  assert.deepEqual(bookable(s, link(), today), [])
-  tick('UTC')
+  assert.equal(slotPlan(s, { days: [today], length: 60, at }).options.length, 0)
+  assert.deepEqual(bookable(s, link(), today, at), [])
 })
 test('timezone conversion handles seasonal shifts, gaps, ambiguous times and overnight intervals', () => {
   const day = (iso) => dayOffset(new Date(iso))
@@ -138,7 +137,8 @@ test('imports are durable and repeated uploads do not add duplicates', async (t)
 })
 
 test('recurrences expand with exclusions and moved exceptions in the host zone', () => {
-  tick('UTC', new Date('2030-01-07T08:30:00Z'))
+  const at = localTime('UTC', new Date('2030-01-07T08:30:00Z'))
+  const { today } = at
   const content = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -160,7 +160,7 @@ test('recurrences expand with exclusions and moved exceptions in the host zone',
     'END:VCALENDAR',
     '',
   ].join('\r\n')
-  const events = parseCalendar(content, 'work', initial('Host', 'UTC'))
+  const events = parseCalendar(content, 'work', initial('Host', 'UTC'), at)
   assert.deepEqual(
     events.map((e) => [e.day - today, e.title, e.start]),
     [
@@ -169,5 +169,4 @@ test('recurrences expand with exclusions and moved exceptions in the host zone',
       [21, 'Planning', 900],
     ],
   )
-  tick('UTC')
 })

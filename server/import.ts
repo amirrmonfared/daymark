@@ -1,11 +1,10 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { tick, type Entry, type Snapshot } from '../src/model.ts'
+import type { Entry, Snapshot } from '../shared/calendar/index.ts'
 import { parseCalendar } from './ical.ts'
-import { Problem } from './store.ts'
+import { Problem } from './problem.ts'
 
 if (!isMainThread && parentPort) {
   const { text, account, context } = workerData
-  tick(context.zone)
   try {
     parentPort.postMessage({ entries: parseCalendar(text, account, context) })
   } catch (e) {

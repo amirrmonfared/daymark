@@ -2,7 +2,7 @@ import { webkit, chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { fixture, event } from './helpers.mjs'
-import { today, monday } from '../src/model.ts'
+import { localTime, monday } from '../shared/calendar/index.ts'
 
 mkdirSync('test-results', { recursive: true })
 const f = await fixture(null, { zone: 'Europe/London' })
@@ -15,7 +15,9 @@ async function open(url, width = 1460, height = 918) {
   p.setDefaultTimeout(20000)
   p.on('pageerror', (err) => errors.push(err.message))
   p.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text())
+    if (m.type() !== 'error') return
+    if (m.text().includes('401') && m.location().url === url + '/api/state') return
+    errors.push(m.text())
   })
   await p.goto(url)
   await p.evaluate(() => document.fonts.ready)
@@ -28,6 +30,38 @@ const capture = async (p, name) => {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 }
 try {
+  const pairing = await fixture(null, { access: 'paired' })
+  try {
+    const locked = await open(pairing.owner, 1200, 820)
+    await locked.getByLabel('Pairing code').waitFor()
+    await capture(locked, 'pairing')
+    await locked.getByLabel('Pairing code').fill(pairing.newCode())
+    await click(locked, 'Open calendar')
+    await click(locked, 'Add calendar account')
+    for (const [name, path] of [
+      ['Google Calendar', 'calendar'],
+      ['Microsoft Outlook', 'outlook'],
+    ]) {
+      await click(locked, 'Set up ' + name)
+      assert.equal(
+        await locked.getByLabel('Redirect URI').inputValue(),
+        pairing.owner + '/oauth/' + path,
+      )
+      if (path === 'calendar') await capture(locked, 'provider')
+      await locked.getByLabel('Client ID').fill('client-fixture')
+      await locked.getByLabel('Client secret').fill('value-for-test-only')
+      await click(locked, 'Save provider')
+      await locked.getByRole('button', { name: 'Connect ' + name, exact: true }).waitFor()
+    }
+    await locked.goto(pairing.owner + '/oauth/outlook?error=access_denied')
+    await locked.getByText(/Connection incomplete/).waitFor()
+    assert.equal(locked.url(), pairing.owner + '/')
+    await click(locked, 'Sign out this browser')
+    await locked.getByLabel('Pairing code').waitFor()
+    await locked.close()
+  } finally {
+    await pairing.stop()
+  }
   const p = await open(f.owner)
   await p.getByText('Bring calendars together').waitFor()
   await capture(p, 'first-run')
@@ -96,7 +130,7 @@ try {
       ...state.accounts,
       { ...state.accounts[0], id: 'advisory', name: 'Advisory', tone: 'mint' },
     ]
-    const start = monday(today) + 7
+    const start = monday(localTime('UTC').today) + 7
     const entries = [
       [0, 540, 60, 'Team planning', 'meeting', 'meet', ['Nora', 'Ari', 'Eli']],
       [0, 630, 120, 'Product strategy', 'focus'],

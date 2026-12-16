@@ -1,6 +1,6 @@
 # Third-party assets
 
-Inter by Rasmus Andersson is bundled from Fontsource under the SIL OFL. Lucide and Feather icons follow their ISC and MIT notices. React, React DOM and Scheduler use MIT. The web client contains their license texts.
+Inter by Rasmus Andersson is bundled from Fontsource under the SIL OFL. Lucide and Feather icons follow their ISC and MIT notices. React, React DOM, Scheduler and Zod use MIT. The web client contains their license texts.
 
 The Google Calendar, Gmail, Google Meet, Microsoft Teams, Zoom, Linear, Figma, Slack and Notion icons are from [SVG Logos](https://github.com/gilbarbara/logos), via Iconify. Outlook is from [VSCode Icons](https://github.com/vscode-icons/vscode-icons). SVG Logos identifies its collection as CC0 1.0. The respective owners retain rights in their marks. Icons identify providers and user-selected event types. They do not imply endorsement or a service connection.
 

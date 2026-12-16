@@ -1,5 +1,5 @@
 import { api } from './api.ts'
-import type { Intent } from '../server/intent.ts'
+import { resolveRequest, Result, type Answer } from '../shared/calendar/requests.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -19,39 +19,29 @@ import {
 } from 'lucide-react'
 import {
   type Data,
+  EventKind,
+  Provider,
   type Entry,
   type Plan,
   type Message,
   dayName,
   week,
-  clock,
-  today,
-  now,
+  localTime,
   when,
   mainAccount,
   focusTotal,
   lengthText,
   alerts,
-  minutes,
-  ended,
   unavailable,
   messagePlan,
-  slotPlan,
   focusPlan,
   validate,
   summary,
-  preparation,
-  offerTimes,
-} from './model.ts'
+} from '../shared/calendar/index.ts'
 import { AgentIcon, IconButton, Logo, Dawn, EntryRow } from './ui.tsx'
 
 export type Pane = 'brief' | 'activity' | 'inbox' | 'plan' | 'answer'
-export type Answer = {
-  title: string
-  text: string
-  items?: Entry[]
-  offer?: { address: string; lines: string[] }
-}
+export type { Answer } from '../shared/calendar/requests.ts'
 type Props = {
   s: Data
   day: number
@@ -96,6 +86,8 @@ export function Assistant({
   showCalendar,
   compact,
 }: Props) {
+  const at = localTime(s.zone)
+  const { today, now } = at
   const [draft, setDraft] = useState('')
   const [more, setMore] = useState(false)
   const body = useRef<HTMLDivElement>(null)
@@ -106,11 +98,12 @@ export function Assistant({
   const scope = week(day, 7)
   const items = s.events.filter((e) => e.day === day).sort((a, b) => a.start - b.start)
   const next = items.find((e) => e.day > today || (e.day === today && e.start >= now))
-  const meetings = items.filter((e) => e.kind === 'meeting').length
+  const meetings = items.filter((e) => e.kind === EventKind.Meeting).length
   const queue = alerts(s)
   const incoming = queue[0]
   const prompt = incoming ? summary(s, incoming) : undefined
   const current = plan?.options[index]
+  const proposal = current?.changes.at(-1)?.after
   const urgent = unavailable(s)
   const msg = s.messages.find((m) => m.id === plan?.request)
   const error = current && plan ? validate(s, current.changes, plan.revision) : ''
@@ -126,176 +119,50 @@ export function Assistant({
           : 'Assistant'
   const [thinking, setThinking] = useState(false)
   async function handle(text: string) {
-    const q = text.trim().toLowerCase()
-    if (!q || thinking) return
+    if (!text.trim() || thinking) return
     setMore(false)
     setDraft('')
-    const note = (message: string, items?: Entry[]) => reply({ title: text, text: message, items })
-    if (/booking link|scheduling link/.test(q)) return links()
-    if (/inbox|email|requests/.test(q)) return panel('inbox')
-    if (/focus goal|plan (my )?(week|focus)|finish (my )?goal/.test(q)) {
-      const target = q.includes('next week') ? today + 7 : day
-      if (focusTotal(s, week(target, 7)) >= s.goal) return note('Your weekly focus target is covered.')
-      return stage(focusPlan(s, target))
+    const interpret =
+      s.capabilities.ai === 'Local rules'
+        ? undefined
+        : async (text: string) => {
+            setThinking(true)
+            try {
+              return (await api.interpret(text)).intent
+            } catch {
+              return null
+            } finally {
+              setThinking(false)
+            }
+          }
+    const result = await resolveRequest({ schedule: s, day, text, at, interpret })
+    switch (result.type) {
+      case Result.Plan:
+        return stage(result.plan)
+      case Result.Answer:
+        return reply(result.answer)
+      case Result.Inbox:
+        return panel('inbox')
+      case Result.Links:
+        return links()
     }
-    const request = queue.find((m) => m.sender && q.includes(m.sender.toLowerCase()))
-    if (request) return stage(messagePlan(s, request))
-    let intent: Intent | null = null
-    if (s.capabilities.ai !== 'Local rules') {
-      setThinking(true)
-      try {
-        intent = (await api<{ intent: Intent | null }>('intent', { text })).intent
-      } catch {
-        return note('I couldn’t reach the local planner. Try again shortly.')
-      } finally {
-        setThinking(false)
-      }
-    }
-    const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
-    const idx = weekdays.findIndex((d) => q.includes(d))
-    const key = q.includes('tomorrow')
-      ? 'tomorrow'
-      : q.includes('today')
-        ? 'today'
-        : idx !== -1
-          ? weekdays[idx]
-          : q.includes('next week')
-            ? 'next week'
-            : q.includes('week')
-              ? 'week'
-              : intent?.day || 'week'
-    const weekday = weekdays.indexOf(key)
-    const target = week(today, 7)[weekday]
-    const days =
-      weekday !== -1
-        ? [target < today || q.includes('next ' + key) ? target + 7 : target]
-        : key === 'tomorrow'
-          ? [today + 1]
-          : key === 'today'
-            ? [today]
-            : key === 'next week'
-              ? week(today + 7)
-              : week(day)
-    const match = q.match(/(\d+(?:\.\d+)?)\s*(h(?:our)?s?|m(?:in(?:ute)?s?)?)\b/)
-    const duration = match
-      ? Math.round(Number(match[1]) * (match[2].startsWith('h') ? 60 : 1))
-      : intent?.minutes || 0
-    const exact = q.match(/\b(\d{1,2})(?::(\d{2})\s*([ap]m)?|\s*([ap]m))\b/)
-    const suffix = exact?.[3] || exact?.[4]
-    const fixed = exact
-      ? (suffix ? (Number(exact[1]) % 12) + (suffix === 'pm' ? 12 : 0) : Number(exact[1])) * 60 +
-        Number(exact[2] || 0)
-      : intent?.time
-        ? minutes(intent.time)
-        : undefined
-    const from =
-      fixed ??
-      (q.includes('afternoon') || (!q.includes('morning') && intent?.period === 'afternoon') ? 780 : 540)
-    const until =
-      q.includes('morning') || (!q.includes('afternoon') && intent?.period === 'morning') ? 720 : 1080
-    const end = (length: number) => (fixed !== undefined ? Math.min(1440, fixed + length) : until)
-    if (
-      (suffix && Number(exact?.[1]) > 12) ||
-      (duration && duration < 15) ||
-      duration > 540 ||
-      Number(exact?.[2]) >= 60 ||
-      from >= 1440
-    )
-      return note('Choose a valid start and a duration between 15 minutes and 9 hours.')
-    if (/(offer|share|suggest).*times|availability/.test(q) || intent?.action === 'offer') {
-      const active = s.links.filter((l) => l.active)
-      const link =
-        active.find((l) => q.includes(l.name.toLowerCase())) ||
-        active.find((l) => l.length === duration) ||
-        active[0]
-      if (!link) return links()
-      if (match && duration !== link.length) return note('Make a scheduling link for that length first.')
-      const offers = offerTimes(s, link, days)
-      if (!offers.length)
-        return note('No times match. Use Check times in Scheduling links to see which rules apply.')
-      return reply({
-        title: link.name + ' · ' + lengthText(link.length),
-        text: 'These options fit your link’s buffers and calendars. No time has been reserved.',
-        offer: {
-          address: mainAccount(s, link.account).address,
-          lines: offers.map((o) => dayName(o.day) + ' · ' + clock(o.start)),
-        },
-      })
-    }
-    const found = s.events
-      .filter(
-        (e) =>
-          !ended(e) &&
-          (q.includes(e.title.toLowerCase()) || e.title.toLowerCase() === intent?.title?.toLowerCase()),
-      )
-      .sort((a, b) => a.day - b.day || a.start - b.start)
-    const moving = found[0]
-    if (
-      /move|reschedule|shift/.test(q) ||
-      intent?.action === 'move' ||
-      intent?.action === 'prep' ||
-      (moving && q.includes('prep'))
-    ) {
-      if (!moving) return note('Use the event title and a day, or select the event on your calendar.')
-      if (found.length > 1) return note('Which event do you mean? Select one to plan a change.', found)
-      if (q.includes('prep') || intent?.action === 'prep')
-        return stage(preparation(s, moving, duration || 30))
-      if (moving.pinned) return note('That event is pinned. Open it to see your options.', [moving])
-      return stage({
-        ...slotPlan(s, days, moving.duration, moving, from, end(moving.duration)),
-        fromPrompt: text,
-      })
-    }
-    if (/agenda|brief|what.*(on|next|today)|summar/.test(q) || intent?.action === 'agenda') {
-      const list = s.events
-        .filter((e) => days.includes(e.day) && (!q.includes('meeting') || e.kind === 'meeting'))
-        .sort((a, b) => a.day - b.day || a.start - b.start)
-      return note(
-        list.length
-          ? list.length +
-              ' events across ' +
-              new Set(list.map((e) => e.account)).size +
-              ' calendars. ' +
-              lengthText(focusTotal(s, days)) +
-              ' of focus time in this period.'
-          : 'No events in that period.',
-        list,
-      )
-    }
-    const meeting =
-      intent?.action === 'create' || (/^(schedule|add|create|book)\b/.test(q) && !q.includes('focus'))
-    if (
-      meeting ||
-      intent?.action === 'focus' ||
-      /focus|free|find|block|protect|reserve|time|prep|deep work/.test(q)
-    ) {
-      const length = duration || (meeting ? 30 : s.block)
-      const title = intent?.title || (meeting ? text.trim().slice(0, 120) : 'Focus time')
-      const proposal = slotPlan(s, days, length, undefined, from, end(length), title)
-      if (meeting) {
-        proposal.title = 'Schedule ' + title
-        for (const o of proposal.options) o.changes[0].after!.kind = 'meeting'
-      }
-      return stage({ ...proposal, fromPrompt: text })
-    }
-    note('Try “Find 90 minutes Friday”, “Offer times for an intro call”, or “Brief me on today”.')
   }
   function message(m: Message) {
     const a = mainAccount(s, m.via)
     return (
       <article className="mail" key={m.id}>
         <div className="row">
-          <Logo name={a.provider === 'calendar' ? 'gmail' : 'outlook'} size={18} />
+          <Logo name={a.provider === Provider.Google ? 'gmail' : 'outlook'} size={18} />
           <strong>{m.sender}</strong>
         </div>
         <small>To {a.address}</small>
         <h3>{m.subject}</h3>
         <p>{m.body}</p>
         <div className="row">
-          <button className="btn accentbtn" onClick={() => stage(messagePlan(s, m))}>
+          <button type="button" className="btn accentbtn" onClick={() => stage(messagePlan(s, m))}>
             Review plan <ArrowRight />
           </button>
-          <button className="link" onClick={() => archive(m)}>
+          <button type="button" className="link" onClick={() => archive(m)}>
             Dismiss
           </button>
         </div>
@@ -327,7 +194,7 @@ export function Assistant({
         {urgent && (
           <div className="warning">
             {urgent.name} is offline. Scheduling is paused.{' '}
-            <button className="link" onClick={settings}>
+            <button type="button" className="link" onClick={settings}>
               Check sync
             </button>
           </div>
@@ -369,7 +236,7 @@ export function Assistant({
                   <p>
                     Connect an account or import an iCalendar file to plan around existing commitments.
                   </p>
-                  <button className="btn action" onClick={settings}>
+                  <button type="button" className="btn action" onClick={settings}>
                     Set up calendars <ArrowRight />
                   </button>
                 </div>
@@ -381,7 +248,7 @@ export function Assistant({
                   Needs review
                   <span className="space" />
                   {queue.length > 0 && (
-                    <button className="link subtle" onClick={() => panel('inbox')}>
+                    <button type="button" className="link subtle" onClick={() => panel('inbox')}>
                       View inbox
                       <ChevronRight size={13} />
                     </button>
@@ -391,13 +258,19 @@ export function Assistant({
                   <div className="insight">
                     <div className="row">
                       <Logo
-                        name={mainAccount(s, incoming.via).provider === 'calendar' ? 'gmail' : 'outlook'}
+                        name={
+                          mainAccount(s, incoming.via).provider === Provider.Google ? 'gmail' : 'outlook'
+                        }
                         size={17}
                       />
                       <strong>{prompt?.title}</strong>
                     </div>
                     <p>{prompt?.body}</p>
-                    <button className="btn action" onClick={() => stage(messagePlan(s, incoming))}>
+                    <button
+                      type="button"
+                      className="btn action"
+                      onClick={() => stage(messagePlan(s, incoming))}
+                    >
                       Review plan <ArrowRight />
                     </button>
                   </div>
@@ -419,7 +292,11 @@ export function Assistant({
             )}
             <section className="nextgoal">
               {goal < s.goal ? (
-                <button className="opportunity row" onClick={() => stage(focusPlan(s, day))}>
+                <button
+                  type="button"
+                  className="opportunity row"
+                  onClick={() => stage(focusPlan(s, day))}
+                >
                   <span className="badge" data-tone="violet">
                     <Headphones size={17} />
                   </span>
@@ -435,7 +312,7 @@ export function Assistant({
                 </p>
               )}
               {plan && (
-                <button className="btn soft widebtn" onClick={() => panel('plan')}>
+                <button type="button" className="btn soft widebtn" onClick={() => panel('plan')}>
                   Resume pending plan
                 </button>
               )}
@@ -456,7 +333,7 @@ export function Assistant({
                     <p key={line}>{line}</p>
                   ))}
                 </div>
-                <button className="btn quiet" onClick={links}>
+                <button type="button" className="btn quiet" onClick={links}>
                   Check times and edit links <ArrowRight />
                 </button>
                 <small>Draft only · Nothing sent</small>
@@ -480,7 +357,7 @@ export function Assistant({
             {!queue.length && (
               <p>No open requests. Turn on inbox access under Calendars & sync to include an account.</p>
             )}
-            <button className="link" onClick={settings}>
+            <button type="button" className="link" onClick={settings}>
               Manage inboxes <ArrowRight size={14} />
             </button>
           </section>
@@ -494,7 +371,9 @@ export function Assistant({
             {msg && (
               <div className="quote">
                 <div className="row">
-                  <Logo name={mainAccount(s, msg.via).provider === 'calendar' ? 'gmail' : 'outlook'} />
+                  <Logo
+                    name={mainAccount(s, msg.via).provider === Provider.Google ? 'gmail' : 'outlook'}
+                  />
                   <b>{msg.sender}</b>
                 </div>
                 <p>{msg.body}</p>
@@ -503,24 +382,32 @@ export function Assistant({
             {current ? (
               <>
                 {plan.options.length > 1 && (
-                  <div className="choices" aria-label="Plan options">
+                  <fieldset className="choices" aria-label="Plan options">
                     {plan.options.map((o, i) => (
-                      <button key={i} aria-pressed={i === index} onClick={() => select(i)}>
+                      <button
+                        type="button"
+                        key={o.label}
+                        aria-pressed={i === index}
+                        onClick={() => select(i)}
+                      >
                         <span className="radio" />
                         {o.label}
                       </button>
                     ))}
-                  </div>
+                  </fieldset>
                 )}
                 <div className="changes">
-                  {current.changes.map(({ before, after }, i) => {
-                    const e = (after || before)!
+                  {current.changes.map(({ before, after }) => {
+                    const e = after || before
+                    if (!e) return null
                     return (
-                      <div key={i} className="change">
+                      <div key={e.id} className="change">
                         <div className="row">
                           <span
                             className="tonebar"
-                            data-tone={e.kind === 'focus' ? 'violet' : mainAccount(s, e.account).tone}
+                            data-tone={
+                              e.kind === EventKind.Focus ? 'violet' : mainAccount(s, e.account).tone
+                            }
                           />
                           <strong>
                             {before ? (after ? 'Move ' : 'Remove ') : 'Add '}
@@ -539,7 +426,7 @@ export function Assistant({
                   })}
                 </div>
                 <p>{current.why}</p>
-                {msg && (
+                {msg && proposal && (
                   <details className="draft">
                     <summary>Preview reply</summary>
                     <p>
@@ -549,14 +436,14 @@ export function Assistant({
                     </p>
                     <p>Hi {msg.sender.split(' ')[0]},</p>
                     <p>
-                      {when(current.changes.at(-1)!.after!)} {s.zone} time works for me. See you then!
+                      {when(proposal)} {s.zone} time works for me. See you then!
                     </p>
                     <p>{s.owner}</p>
                   </details>
                 )}
                 {error && <div className="warning">{error}</div>}
                 {compact && (
-                  <button className="link" onClick={showCalendar}>
+                  <button type="button" className="link" onClick={showCalendar}>
                     Compare on calendar <ArrowUpRight size={14} />
                   </button>
                 )}
@@ -565,7 +452,12 @@ export function Assistant({
                     <ShieldCheck size={16} />
                     No invitations are sent. Enabled calendars sync after you apply.
                   </small>
-                  <button className="btn action widebtn" disabled={!!error} onClick={apply}>
+                  <button
+                    type="button"
+                    className="btn action widebtn"
+                    disabled={!!error}
+                    onClick={apply}
+                  >
                     <Check />
                     Apply plan
                   </button>
@@ -578,7 +470,7 @@ export function Assistant({
                   : 'No matching slot is free. Try another day, a shorter block or check your focus target.'}
               </p>
             )}
-            <button className="btn quiet widebtn" onClick={() => select(-1)}>
+            <button type="button" className="btn quiet widebtn" onClick={() => select(-1)}>
               Discard plan
             </button>
           </section>
@@ -591,14 +483,14 @@ export function Assistant({
               </p>
             ) : (
               s.history.map((r, i) => (
-                <div className="receipt" key={i}>
+                <div className="receipt" key={r.at + r.label}>
                   <div className="row">
                     <CheckCircle2 size={17} />
                     <b>{r.label}</b>
                   </div>
                   <p>{r.detail}</p>
                   {!i && s.canUndo && (
-                    <button className="link" onClick={undo}>
+                    <button type="button" className="link" onClick={undo}>
                       <RotateCcw size={14} />
                       Undo latest change
                     </button>
@@ -622,7 +514,7 @@ export function Assistant({
                 'Offer times for an intro call',
                 'Schedule a 30 minute call tomorrow',
               ].map((q) => (
-                <button key={q} onClick={() => handle(q)}>
+                <button type="button" key={q} onClick={() => handle(q)}>
                   {q}
                   <ArrowUpRight size={14} />
                 </button>

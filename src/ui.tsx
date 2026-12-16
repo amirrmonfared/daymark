@@ -20,17 +20,17 @@ import {
   date,
   dayOffset,
   dayName,
-  today,
   week,
   mainAccount,
   range,
   type Snapshot,
   type Brand,
   type Entry,
-} from './model.ts'
+  EventKind,
+} from '../shared/calendar/index.ts'
 
 declare const BRAND_ASSETS: Record<Brand, string>
-const names: Record<Brand, string> = {
+export const brandNames: Record<Brand, string> = {
   local: 'Local calendar',
   calendar: 'Google Calendar',
   gmail: 'Gmail',
@@ -49,8 +49,8 @@ export function Logo({ name, size = 17 }: { name: Brand; size?: number }) {
     <img
       className={'brand ' + name}
       style={{ width: size, height: size }}
-      alt={names[name]}
-      title={names[name]}
+      alt={brandNames[name]}
+      title={brandNames[name]}
       src={BRAND_ASSETS[name]}
     />
   )
@@ -68,9 +68,9 @@ export function Mark({ size = 32 }: { size?: number }) {
         </linearGradient>
       </defs>
       <g fill={'url(#' + id + ')'} transform="rotate(-21 18 18)">
-        {Array.from({ length: 10 }, (_, i) => (
+        {Array.from({ length: 10 }, (_, i) => i).map((i) => (
           <path
-            key={i}
+            key={i * 36}
             transform={'rotate(' + i * 36 + ' 18 18)'}
             d="M17 1.6 Q20 .8 22.9 2.45 L21.65 10.1 16.8 13.1Z"
           />
@@ -82,9 +82,9 @@ export function Mark({ size = 32 }: { size?: number }) {
 export function AgentIcon({ size = 20 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      {Array.from({ length: 8 }, (_, i) => (
+      {Array.from({ length: 8 }, (_, i) => i).map((i) => (
         <ellipse
-          key={i}
+          key={i * 45}
           cx="16"
           cy="16"
           rx="14"
@@ -129,7 +129,7 @@ export function Dawn() {
         <ellipse className="skylight" cx="198" cy="58" rx="116" ry="67" fill={'url(#' + id + 'glow)'} />
         <circle className="orb" cx="198" cy="57" r="32" fill={'url(#' + id + 'sun)'} />
         <path d="M-1 75 Q58 36 123 61 T246 53 T340 65 V120 H0" fill="#ecefff" />
-        {Array.from({ length: 38 }, (_, i) => (
+        {Array.from({ length: 38 }, (_, i) => i).map((i) => (
           <path
             key={i}
             d={`M-8 ${76 + i * 1.35} C 50 ${42 + i * 2.15},88 ${48 + i * 1.3},140 ${67 + i} S232 ${70 + i * 1.32},278 ${37 + i * 1.3} Q312 ${12 + i * 1.4} 345 ${24 + i * 1.6}`}
@@ -140,7 +140,7 @@ export function Dawn() {
           />
         ))}
         <path d="M0 48 C50 2 105 53 149 76 Q193 100 252 74 T340 74 V124 H-5" fill="#eaedff" />
-        {Array.from({ length: 50 }, (_, i) => (
+        {Array.from({ length: 50 }, (_, i) => i).map((i) => (
           <path
             key={i}
             d={`M-5 ${51 + i * 1.05} C60 ${-6 + i * 2.4} 90 ${48 + i * 1.86} 155 ${78 + i * 0.85} S277 ${43 + i * 1.22} 340 ${65 + i}`}
@@ -151,7 +151,7 @@ export function Dawn() {
           />
         ))}
         <path d="M-3 89 C80 115 147 31 228 65 C270 82 293 87 330 51 V120 H0" fill="#eef0ff" />
-        {Array.from({ length: 46 }, (_, i) => (
+        {Array.from({ length: 46 }, (_, i) => i).map((i) => (
           <path
             key={i}
             d={`M-3 ${89 + i * 0.88} C80 ${115 + i * 0.8} ${147 - i * 0.6} ${31 + i * 1.6} 228 ${65 + i * 1.26} C270 ${82 + i * 1.22} 293 ${87 + i} 330 ${51 + i * 1.1}`}
@@ -190,7 +190,8 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useEffect(() => {
-    const d = ref.current!
+    const d = ref.current
+    if (!d) return
     d.showModal()
     return () => d.close()
   }, [])
@@ -203,7 +204,7 @@ export function Modal({
         e.preventDefault()
         close()
       }}
-      onClick={(e) => {
+      onPointerDown={(e) => {
         if (e.target === e.currentTarget) close()
       }}
     >
@@ -220,10 +221,12 @@ export function Modal({
   )
 }
 export function Mini({
+  today,
   day,
   choose,
   view,
 }: {
+  today: number
   day: number
   choose: (day: number) => void
   view: string
@@ -250,13 +253,14 @@ export function Mini({
       </div>
       <div className="monthgrid">
         {'MTWTFSS'.split('').map((h, i) => (
-          <span key={i}>{h}</span>
+          <span key={['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][i]}>{h}</span>
         ))}
         {Array.from({ length: Math.ceil((start - base + daysInMonth) / 7) * 7 }, (_, i) => {
           const d = base + i
           return (
             <button
-              key={i}
+              type="button"
+              key={d}
               title={dayName(d)}
               aria-label={'Show ' + dayName(d)}
               aria-current={d === today ? 'date' : undefined}
@@ -299,11 +303,11 @@ export function Toggle({ label, on, act }: { label: string; on: boolean; act: ()
 export function EventIcon({ e, size = 15 }: { e: Entry; size?: number }) {
   if (e.icon) return <Logo name={e.icon} size={size} />
   const I =
-    e.kind === 'focus'
+    e.kind === EventKind.Focus
       ? Headphones
       : e.pinned
         ? LockKeyhole
-        : e.kind === 'personal'
+        : e.kind === EventKind.Personal
           ? /pilates|gym/i.test(e.title)
             ? Dumbbell
             : /family/i.test(e.title)
@@ -316,7 +320,10 @@ export function Attendees({ people }: { people: string[] }) {
   return (
     <div className="people" title={people.join(', ')}>
       {people.slice(0, 3).map((name, i) => (
-        <span key={i} className={'person tint' + ((name.charCodeAt(0) + name.length) % 7)}>
+        <span
+          key={name + '-' + people.slice(0, i).filter((p) => p === name).length}
+          className={'person tint' + ((name.charCodeAt(0) + name.length) % 7)}
+        >
           {name.includes('@')
             ? name[0].toUpperCase()
             : name
@@ -332,8 +339,11 @@ export function Attendees({ people }: { people: string[] }) {
 }
 export function EntryRow({ e, s, open }: { e: Entry; s: Snapshot; open: () => void }) {
   return (
-    <button className="entryrow" onClick={open}>
-      <span className="badge" data-tone={e.kind === 'focus' ? 'violet' : mainAccount(s, e.account).tone}>
+    <button type="button" className="entryrow" onClick={open}>
+      <span
+        className="badge"
+        data-tone={e.kind === EventKind.Focus ? 'violet' : mainAccount(s, e.account).tone}
+      >
         <EventIcon e={e} size={18} />
       </span>
       <span className="column space">
