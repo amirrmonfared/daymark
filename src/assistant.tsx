@@ -1,3 +1,7 @@
+import { InboxPanel } from './inbox.tsx'
+import { Offer, Workload } from './insights.tsx'
+import { Daylight } from './daylight.tsx'
+import { Refinement } from './refinement.tsx'
 import { api } from './api.ts'
 import { resolveRequest, Result, type Answer } from '../shared/calendar/requests.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -35,7 +39,12 @@ import {
   unavailable,
   messagePlan,
   focusPlan,
-  validate,
+  planError,
+  selectedChoice,
+  checkedCalendars,
+  slotSummary,
+  defaultHours,
+  explainBrief,
   summary,
 } from '../shared/calendar/index.ts'
 import { AgentIcon, IconButton, Logo, Dawn, EntryRow } from './ui.tsx'
@@ -51,7 +60,10 @@ type Props = {
   plan?: Plan
   index: number
   select: (n: number) => void
-  stage: (p: Plan) => void
+  stage: (p: Plan, index?: number) => void
+  excluded: ReadonlySet<string>
+  toggleBlock: (id: string) => void
+  stale: boolean
   apply: () => void
   undo: () => void
   open: (e: Entry) => void
@@ -74,6 +86,9 @@ export function Assistant({
   index,
   select,
   stage,
+  excluded,
+  toggleBlock,
+  stale,
   apply,
   undo,
   open,
@@ -102,11 +117,13 @@ export function Assistant({
   const queue = alerts(s)
   const incoming = queue[0]
   const prompt = incoming ? summary(s, incoming) : undefined
-  const current = plan?.options[index]
+  const current = stale ? undefined : selectedChoice(plan, index, excluded)
+  const duration = current?.changes.reduce((total, c) => total + (c.after?.duration ?? 0), 0) ?? 0
+  const projected = duration + (plan?.weekly?.scheduled ?? 0)
   const proposal = current?.changes.at(-1)?.after
   const urgent = unavailable(s)
   const msg = s.messages.find((m) => m.id === plan?.request)
-  const error = current && plan ? validate(s, current.changes, plan.revision) : ''
+  const error = current && plan ? planError(s, plan, current.changes, at) : ''
   const time = focusTotal(s, [day])
   const goal = focusTotal(s, scope)
   const title =
@@ -118,23 +135,31 @@ export function Assistant({
           ? 'Review plan'
           : 'Assistant'
   const [thinking, setThinking] = useState(false)
+  const [consent, allowCloud] = useState<string>()
+  const [fallback, setFallback] = useState(false)
+  const cloud = s.capabilities.remoteAI
+  const useCloud = cloud && consent === s.capabilities.ai
+  const local = (cloud && !useCloud) || s.capabilities.ai === 'Local rules'
   async function handle(text: string) {
+    setFallback(false)
     if (!text.trim() || thinking) return
     setMore(false)
     setDraft('')
-    const interpret =
-      s.capabilities.ai === 'Local rules'
-        ? undefined
-        : async (text: string) => {
-            setThinking(true)
-            try {
-              return (await api.interpret(text)).intent
-            } catch {
-              return null
-            } finally {
-              setThinking(false)
-            }
+    const interpret = local
+      ? undefined
+      : async (text: string) => {
+          setThinking(true)
+          try {
+            const { intent } = await api.interpret(text, useCloud ? consent : undefined)
+            if (!intent) setFallback(true)
+            return intent
+          } catch {
+            setFallback(true)
+            return null
+          } finally {
+            setThinking(false)
           }
+        }
     const result = await resolveRequest({ schedule: s, day, text, at, interpret })
     switch (result.type) {
       case Result.Plan:
@@ -146,28 +171,6 @@ export function Assistant({
       case Result.Links:
         return links()
     }
-  }
-  function message(m: Message) {
-    const a = mainAccount(s, m.via)
-    return (
-      <article className="mail" key={m.id}>
-        <div className="row">
-          <Logo name={a.provider === Provider.Google ? 'gmail' : 'outlook'} size={18} />
-          <strong>{m.sender}</strong>
-        </div>
-        <small>To {a.address}</small>
-        <h3>{m.subject}</h3>
-        <p>{m.body}</p>
-        <div className="row">
-          <button type="button" className="btn accentbtn" onClick={() => stage(messagePlan(s, m))}>
-            Review plan <ArrowRight />
-          </button>
-          <button type="button" className="link" onClick={() => archive(m)}>
-            Dismiss
-          </button>
-        </div>
-      </article>
-    )
   }
   return (
     <aside className="assistant" aria-label="Assistant">
@@ -191,6 +194,9 @@ export function Assistant({
         </IconButton>
       </div>
       <div className="railscroll" ref={body}>
+        {fallback && pane !== 'brief' && (
+          <small role="status">Model unavailable. Used local rules.</small>
+        )}
         {urgent && (
           <div className="warning">
             {urgent.name} is offline. Scheduling is paused.{' '}
@@ -225,6 +231,20 @@ export function Assistant({
                 )}
               </p>
             </div>
+            <Daylight
+              s={s}
+              day={day}
+              at={at}
+              stage={stage}
+              audit={() => {
+                setFallback(false)
+                reply({
+                  title: 'Week of ' + dayName(scope[0]),
+                  text: explainBrief(s, scope, at),
+                  week: scope,
+                })
+              }}
+            />
             {!s.events.length && (
               <section className="suggestions">
                 <div className="insight">
@@ -323,21 +343,9 @@ export function Assistant({
           <section className="stack">
             <h2>{answer.title}</h2>
             <p>{answer.text}</p>
+            {answer.week && <Workload s={s} days={answer.week} stage={stage} />}
             {answer.offer && (
-              <div className="stack gap12">
-                <div className="quote">
-                  <b>Draft availability</b>
-                  <p>From {answer.offer.address}</p>
-                  <p>Would any of these times work for you? All times are in {s.zone}.</p>
-                  {answer.offer.lines.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </div>
-                <button type="button" className="btn quiet" onClick={links}>
-                  Check times and edit links <ArrowRight />
-                </button>
-                <small>Draft only · Nothing sent</small>
-              </div>
+              <Offer key={answer.offer.lines.join()} offer={answer.offer} zone={s.zone} links={links} />
             )}
             {answer.items?.map((e) => (
               <div key={e.id}>
@@ -347,26 +355,29 @@ export function Assistant({
             ))}
           </section>
         )}
-        {pane === 'inbox' && (
-          <section className="stack">
-            <p className="sub">
-              Starred and flagged mail from {s.accounts.filter((a) => a.inbox).length} connected inboxes.
-              Plans use a 30-minute estimate.
-            </p>
-            {queue.map(message)}
-            {!queue.length && (
-              <p>No open requests. Turn on inbox access under Calendars & sync to include an account.</p>
-            )}
-            <button type="button" className="link" onClick={settings}>
-              Manage inboxes <ArrowRight size={14} />
-            </button>
-          </section>
+        {pane === 'inbox' && <InboxPanel s={s} stage={stage} settings={settings} archive={archive} />}
+        {pane === 'plan' && stale && (
+          <div className="warning" role="alert">
+            Your calendar or rules changed. Discard this preview and ask again.
+          </div>
         )}
-        {pane === 'plan' && plan && (
+        {pane === 'plan' && plan && !stale && (
           <section className="stack review">
             <div>
               <h2>{plan.title}</h2>
-              {plan.fromPrompt && <p className="sub">“{plan.fromPrompt}”</p>}
+              {plan.slot ? (
+                <p className="sub">{slotSummary(s, plan.slot)}</p>
+              ) : (
+                plan.fromPrompt && <p className="sub">“{plan.fromPrompt}”</p>
+              )}
+              {plan.weekly && (
+                <p className="sub" aria-live="polite">
+                  {lengthText(projected)} of {lengthText(plan.weekly.target)} ·{' '}
+                  {projected >= plan.weekly.target
+                    ? 'Goal covered'
+                    : lengthText(plan.weekly.target - projected) + ' still needed'}
+                </p>
+              )}
             </div>
             {msg && (
               <div className="quote">
@@ -397,9 +408,23 @@ export function Assistant({
                   </fieldset>
                 )}
                 <div className="changes">
-                  {current.changes.map(({ before, after }) => {
+                  {plan.options[index].changes.map(({ before, after }) => {
                     const e = after || before
                     if (!e) return null
+                    const owner = mainAccount(s, e.account)
+                    if (plan.weekly)
+                      return (
+                        <label key={e.id} className="weeklyrow row">
+                          <input
+                            type="checkbox"
+                            checked={!excluded.has(e.id)}
+                            onChange={() => toggleBlock(e.id)}
+                            aria-label={'Include ' + when(e)}
+                          />
+                          <span className="space">{when(e)}</span>
+                          <small>{lengthText(e.duration)}</small>
+                        </label>
+                      )
                     return (
                       <div key={e.id} className="change">
                         <div className="row">
@@ -418,14 +443,30 @@ export function Assistant({
                         {after && <b>{when(after)}</b>}
                         <small className="row">
                           <Logo name={mainAccount(s, e.account).provider} size={14} />
-                          {mainAccount(s, e.account).address}
+                          {owner.name} · {owner.write ? owner.address : 'Local only'}
                         </small>
+                        {owner.mirrorTo.length > 0 && (
+                          <small>
+                            Busy copy → {owner.mirrorTo.map((id) => mainAccount(s, id).name).join(', ')}
+                          </small>
+                        )}
+                        {after && (
+                          <small>
+                            {checkedCalendars(s, e.account).length} calendars checked
+                            {plan.slot && <> · {(s.hours ?? defaultHours).buffer} min planning buffer</>}
+                          </small>
+                        )}
                         {e.guests.length > 0 && <small>Guests · {e.guests.join(', ')}</small>}
                       </div>
                     )
                   })}
                 </div>
-                <p>{current.why}</p>
+                <p className="sub">{current.why}</p>
+                {plan.weekly && (
+                  <small>
+                    On {mainAccount(s, 'work').name} · {current.changes.length} blocks selected
+                  </small>
+                )}
                 {msg && proposal && (
                   <details className="draft">
                     <summary>Preview reply</summary>
@@ -447,32 +488,16 @@ export function Assistant({
                     Compare on calendar <ArrowUpRight size={14} />
                   </button>
                 )}
-                <div className="stack gap8">
-                  <small className="row">
-                    <ShieldCheck size={16} />
-                    No invitations are sent. Enabled calendars sync after you apply.
-                  </small>
-                  <button
-                    type="button"
-                    className="btn action widebtn"
-                    disabled={!!error}
-                    onClick={apply}
-                  >
-                    <Check />
-                    Apply plan
-                  </button>
-                </div>
               </>
             ) : (
-              <p>
-                {urgent
-                  ? 'Restore the connection to see available times.'
-                  : 'No matching slot is free. Try another day, a shorter block or check your focus target.'}
+              <p role="status">
+                {plan.reason ??
+                  (urgent
+                    ? 'Restore the connection to see available times.'
+                    : 'No matching slot is free. Try another day or a shorter block.')}
               </p>
             )}
-            <button type="button" className="btn quiet widebtn" onClick={() => select(-1)}>
-              Discard plan
-            </button>
+            {plan.slot && <Refinement s={s} plan={plan} index={index} stage={stage} input={input} />}
           </section>
         )}
         {pane === 'activity' && (
@@ -502,11 +527,37 @@ export function Assistant({
           </section>
         )}
       </div>
+      {pane === 'plan' && (
+        <div className="planfooter stack gap8">
+          {current && (
+            <>
+              <small className="row">
+                <ShieldCheck size={16} />
+                No invitations sent. Sync starts after you apply.
+              </small>
+              <button
+                type="button"
+                className="btn action widebtn"
+                disabled={!!error || !current.changes.length}
+                onClick={apply}
+              >
+                <Check />
+                Apply plan
+              </button>
+            </>
+          )}
+          <button type="button" className="btn quiet widebtn" onClick={() => select(-1)}>
+            Discard plan
+          </button>
+        </div>
+      )}
       {pane !== 'plan' && (
         <div className="composerwrap">
           {more && (
             <div className="suggestmenu">
               {[
+                'How much focus time do I have this week?',
+                'Am I free tomorrow afternoon?',
                 'Brief me on today',
                 'Find 90 minutes Friday',
                 'Plan my focus goal',
@@ -520,6 +571,17 @@ export function Assistant({
                 </button>
               ))}
             </div>
+          )}
+          {cloud && (
+            <label className="row cloudopt">
+              <input
+                type="checkbox"
+                checked={useCloud}
+                disabled={thinking}
+                onChange={(e) => allowCloud(e.target.checked ? s.capabilities.ai : undefined)}
+              />
+              Send my typed requests to {s.capabilities.ai}
+            </label>
           )}
           <form
             className="composer"
@@ -542,7 +604,7 @@ export function Assistant({
                 <Plus />
               </IconButton>
               <span className="space" />
-              <small>{s.capabilities.ai}</small> <kbd>⌘ K</kbd>
+              <small>{local ? 'Local rules' : s.capabilities.ai}</small> <kbd>⌘ K</kbd>
               <button
                 type="submit"
                 className="send"

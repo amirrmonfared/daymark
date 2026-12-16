@@ -44,6 +44,7 @@ export function ownerRoutes({
       capabilities: {
         ...providers.capabilities(),
         ai: planner.engine,
+        remoteAI: planner.remoteAI,
         ownerOrigin,
         guest,
         localOnly,

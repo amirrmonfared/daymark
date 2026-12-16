@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useCallback, useRef, useState, useLayoutEffect } from 'react'
 import {
+  Search,
   CalendarDays,
   Sun,
   Moon,
@@ -34,7 +35,8 @@ import {
   uid,
   unavailable,
   updated,
-  validate,
+  planError,
+  selectedChoice,
   week,
   when,
   messagePlan,
@@ -94,6 +96,7 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
   const [pane, showPane] = useState<Pane>('brief')
   const [answer, setAnswer] = useState<Answer>({ title: '', text: '' })
   const [plan, propose] = useState<Plan>()
+  const [excluded, exclude] = useState<ReadonlySet<string>>(new Set())
   const [index, select] = useState(0)
   const [proposed, preview] = useState(true)
   const [query, search] = useState('')
@@ -107,7 +110,14 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
   const input = useRef<HTMLInputElement>(null)
   const sideRef = useRef<HTMLElement>(null)
   const returnTo = useRef<{ day: number; view: View }>(undefined)
-  const current = plan?.options[index]
+  const stale = !!plan && plan.revision !== revision(s)
+  const current = stale ? undefined : selectedChoice(plan, index, excluded)
+  function toggleBlock(id: string) {
+    const next = new Set(excluded)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    exclude(next)
+  }
   const assistantVisible = compact ? overlay : !hidden
   const sideVisible = small ? left : !collapsed
   const down = unavailable(s)
@@ -166,7 +176,7 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
     if (focusRequest) input.current?.focus()
   }, [focusRequest])
   function ask() {
-    panel('brief')
+    panel(pane === 'plan' && plan?.slot && !stale ? 'plan' : 'brief')
     requestFocus((n) => n + 1)
   }
   function dismiss() {
@@ -212,6 +222,7 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
     })
   }
   function selectOption(n: number, p = plan) {
+    exclude(new Set())
     if (n === -1) {
       if (returnTo.current) {
         changeDay(returnTo.current.day)
@@ -233,11 +244,11 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
       else setView('Day')
     }
   }
-  function stage(p: Plan) {
+  function stage(p: Plan, choice = 0) {
     if (!plan) returnTo.current = { day, view }
     close()
     propose(p)
-    selectOption(0, p)
+    selectOption(choice, p)
     panel('plan')
   }
   function compare(after: Entry, before?: Entry) {
@@ -256,8 +267,8 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
     })
   }
   async function apply() {
-    if (!plan || !current) return
-    const error = validate(s, current.changes, plan.revision)
+    if (!plan || !current?.changes.length) return
+    const error = planError(s, plan, current.changes)
     if (error) {
       toast(error)
       return
@@ -269,10 +280,6 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
     const ok = await save('Plan applied', summary, {
       events: updated(s.events, current.changes),
       archive: plan.request ? [...s.archive, plan.request] : s.archive,
-      accounts: s.accounts.map((a) =>
-        changed.some((e) => e.account === a.id) ? { ...a, show: true } : a,
-      ),
-      focusVisible: s.focusVisible || changed.some((e) => e.kind === EventKind.Focus),
     })
     if (ok) {
       propose(undefined)
@@ -483,7 +490,7 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
             <button
               type="button"
               className="profileUser row space"
-              onClick={() => showSync()}
+              onClick={() => showSync('profile')}
               aria-label="Settings and account sync"
             >
               <span className="avatar">
@@ -548,13 +555,16 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
           panel={panel}
           close={dismiss}
           plan={plan}
+          excluded={excluded}
+          toggleBlock={toggleBlock}
+          stale={stale}
           index={index}
           select={selectOption}
           stage={stage}
           apply={apply}
           undo={undo}
           open={open}
-          settings={() => showSync()}
+          settings={() => showSync(s.events.length ? undefined : 'add')}
           links={() => show({ name: 'links' })}
           archive={(m) => save('Request dismissed', m.subject, { archive: [...s.archive, m.id] })}
           input={input}
@@ -617,7 +627,7 @@ function App({ data, initialDialog }: { data: Data; initialDialog?: Dialog }) {
         />
       )}
       {modal?.name === 'search' && (
-        <Modal title="Search events" close={close}>
+        <Modal icon={<Search />} title="Search events" close={close}>
           <div className="stack">
             <input
               aria-label="Search by title, guest or calendar"

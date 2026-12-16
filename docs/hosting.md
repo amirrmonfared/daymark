@@ -12,11 +12,11 @@ The owner interface and guest pages are different HTTP servers on IPv4 loopback.
 | `DAYMARK_OWNER` | My calendar | Initial display name shown to guests |
 | `DAYMARK_ZONE` | System IANA zone | Stored when the database is created |
 
-The host zone remains fixed to preserve wall-clock appointments. Changing the environment does not migrate an existing calendar. Change your display name in **Settings**.
+The host zone remains fixed to preserve wall-clock appointments. Changing the environment does not migrate an existing calendar. Change your display name in **Settings → My profile**. [Model configuration](connections.md) is optional.
 
 ## Owner access
 
-Start Daymark before pairing. From a second terminal in the same directory, use `npm run pair` with the same data directory and OS account. Enter the code on the local owner page. It expires in five minutes and works once. Each new code replaces any unused one. Repeat for a second browser. A session lasts 30 days. Choose **Calendars & sync → Add calendar → Sign out this browser** to end a session or `npm run revoke` to end all sessions. The guest listener never requires owner pairing.
+Start Daymark before pairing. From a second terminal in the same directory, use `npm run pair` with the same data directory and OS account. Enter the code on the local owner page. It expires in five minutes and works once. Each new code replaces any unused one. Repeat for a second browser. A session lasts 30 days. Choose **Calendars & sync → Sign out this browser** to end a session or `npm run revoke` to end all sessions. The guest listener never requires owner pairing.
 
 Pairing is the default for existing installations too. If you have explicitly chosen `DAYMARK_ACCESS=local`, all local processes can access owner data and change accounts. Keep pairing on unless you trust every user and process on the host. Both modes are for loopback use only.
 

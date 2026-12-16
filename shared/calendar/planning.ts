@@ -1,17 +1,16 @@
-import { type Entry, type Snapshot, type Message, type LinkSpec, EventKind } from './schema.ts'
-import { uid, revision, focusTotal, type Choice, type Change, type Plan } from './schedule.ts'
-import { times, blocks, overlap, bookable } from './availability.ts'
+import { preferredTime } from './slots.ts'
+import type { TimeWindow } from './constraints.ts'
 import {
-  localTime,
-  type CalendarTime,
-  monday,
-  clock,
-  lengthText,
-  dayName,
-  week,
-  when,
-  ended,
-} from './dates.ts'
+  type Entry,
+  type Snapshot,
+  type Message,
+  type LinkSpec,
+  EventKind,
+  defaultHours,
+} from './schema.ts'
+import { uid, revision, focusTotal, type Choice, type Plan } from './schedule.ts'
+import { times, blocks, overlap, bookable } from './availability.ts'
+import { localTime, monday, clock, lengthText, dayName, week, when, ended } from './dates.ts'
 export function messagePlan(s: Snapshot, m: Message, at = localTime(s.zone)): Plan {
   const { today } = at
   const options: Choice[] = []
@@ -26,7 +25,8 @@ export function messagePlan(s: Snapshot, m: Message, at = localTime(s.zone)): Pl
     kind: EventKind.Meeting,
     guests: [m.email],
   }
-  const conflict = s.events.filter((e) => overlap(e, call, 15) && blocks(s, e, m.via))
+  const buffer = Math.max(15, s.hours?.buffer ?? 0)
+  const conflict = s.events.filter((e) => overlap(e, call, buffer) && blocks(s, e, m.via))
   const flex = conflict[0]
   if (
     conflict.length === 1 &&
@@ -41,7 +41,7 @@ export function messagePlan(s: Snapshot, m: Message, at = localTime(s.zone)): Pl
       length: m.duration,
       from: m.start,
       until: m.start + m.duration,
-      buffer: 15,
+      buffer,
       skip: flex.id,
       at,
     }).includes(m.start)
@@ -50,7 +50,7 @@ export function messagePlan(s: Snapshot, m: Message, at = localTime(s.zone)): Pl
       day: startDay,
       owner: flex.account,
       length: flex.duration,
-      until: m.start - 15,
+      until: m.start - buffer,
       skip: flex.id,
       at,
     }).at(-1)
@@ -66,12 +66,12 @@ export function messagePlan(s: Snapshot, m: Message, at = localTime(s.zone)): Pl
   }
   for (let d = startDay; d < startDay + 7 && options.length < 3; d++) {
     if (d !== startDay && d - monday(d) > 4) continue
-    const openings = times(s, { day: d, owner: m.via, length: m.duration, buffer: 15, at })
+    const openings = times(s, { day: d, owner: m.via, length: m.duration, buffer, at })
     const t = openings.sort((a, b) => Math.abs(a - m.start) - Math.abs(b - m.start))[0]
     if (t === undefined) continue
     options.push({
       label: dayName(d) + ' · ' + clock(t),
-      why: 'A free time on your calendars with a 15-minute buffer. Confirm with the sender separately.',
+      why: 'A free time with a ' + buffer + '-minute buffer. Confirm with the sender separately.',
       changes: [{ after: { ...call, day: d, start: t } }],
     })
   }
@@ -92,105 +92,85 @@ export function summary(s: Snapshot, m: Message) {
   }
 }
 
-type SlotPlanRequest = {
-  days: number[]
-  length: number
-  entry?: Entry
-  from?: number
-  until?: number
-  title?: string
-  kind?: Entry['kind']
-  at?: CalendarTime
-}
-export function slotPlan(
-  s: Snapshot,
-  {
-    days,
-    length,
-    entry,
-    from = 540,
-    until = 1080,
-    title = 'Focus time',
-    kind = EventKind.Focus,
-    at = localTime(s.zone),
-  }: SlotPlanRequest,
-): Plan {
-  const source: Entry = entry || {
-    id: uid(),
-    title,
-    day: days[0],
-    start: 540,
-    duration: length,
-    account: 'work',
-    kind,
-    guests: [],
-  }
-  const options: Choice[] = []
-  const candidates = days.flatMap((day) =>
-    times(s, { day, owner: source.account, length, from, until, skip: entry?.id, at })
-      .filter((t) => day !== entry?.day || t !== entry.start)
-      .map((start) => ({ ...source, day, start, duration: length })),
-  )
-  for (const candidate of candidates) {
-    if (options.some(({ changes }) => changes.some(({ after }) => after && overlap(after, candidate))))
-      continue
-    options.push({
-      label: dayName(candidate.day, { weekday: 'long' }) + ' · ' + clock(candidate.start),
-      why: 'Fits ' + lengthText(length) + ' inside working hours. No other events need to move.',
-      changes: [{ before: entry, after: candidate }],
-    })
-    if (options.length === 3) break
-  }
-  return {
-    title: entry ? 'Move ' + entry.title : 'Protect ' + lengthText(length),
-    options,
-    revision: revision(s),
-  }
-}
 export function focusPlan(s: Snapshot, day: number, at = localTime(s.zone)): Plan {
-  const remaining = Math.max(0, s.goal - focusTotal(s, week(day, 7)))
-  const changes: Change[] = []
+  const scheduled = focusTotal(s, week(day, 7))
+  const remaining = Math.max(0, s.goal - scheduled)
+  const options: Choice[] = []
+  const additions: Entry[] = []
   let left = remaining
-  for (const d of week(day)) {
-    if (!left) break
-    const size = Math.max(30, Math.min(s.block, left))
-    const result = slotPlan(s, { days: [d], length: size, at })
-    if (result.options.length) {
-      changes.push(result.options[0].changes[0])
-      left = Math.max(0, left - size)
+  // Keep the first pass evenly distributed. Offer a second pass only when it adds time.
+  for (const extra of [false, true]) {
+    const count = additions.length
+    for (const date of week(day)) {
+      if (left < 15) break
+      const duration = Math.min(left, s.block)
+      const slots = times(
+        { ...s, events: s.events.concat(additions) },
+        { day: date, owner: 'work', length: duration, at },
+      ).filter((start) => !additions.some((e) => overlap(e, { day: date, start, duration }, 30)))
+      const start = slots.find((t) => preferredTime(s, t, duration)) ?? slots[0]
+      if (start === undefined) continue
+      additions.push({
+        id: uid(),
+        title: 'Focus time',
+        account: 'work',
+        kind: EventKind.Focus,
+        day: date,
+        start,
+        duration,
+        guests: [],
+      })
+      left -= duration
     }
+    if (additions.length === count) break
+    options.push({
+      label: (extra ? 'More focus' : 'One per day') + ' · ' + lengthText(remaining - left),
+      why: extra
+        ? 'Up to two new blocks per workday, at least 30 minutes apart.'
+        : 'One new block per workday.',
+      changes: [...additions]
+        .sort((a, b) => a.day - b.day || a.start - b.start)
+        .map((after) => ({ after })),
+    })
+    if (left < 15) break
   }
-  const label = lengthText(changes.reduce((n, c) => n + (c.after?.duration ?? 0), 0))
   return {
     title: 'Plan focus time',
     revision: revision(s),
-    options: changes.length
-      ? [
-          {
-            label: 'Add ' + label,
-            why:
-              'At most one new block per workday. ' +
-              (left
-                ? lengthText(left) + ' would still be unscheduled.'
-                : 'Your weekly target would be met.'),
-            changes,
-          },
-        ]
-      : [],
+    options,
+    weekly: { target: s.goal, scheduled },
+    reason: options.length
+      ? undefined
+      : remaining
+        ? 'No preferred block fits this week. Choose a smaller block in Focus time.'
+        : 'Your weekly focus target is covered.',
   }
 }
 
-export function preparation(s: Snapshot, target: Entry, length = 30, at = localTime(s.zone)): Plan {
+export function preparation(
+  s: Snapshot,
+  target: Entry,
+  length = 30,
+  at = localTime(s.zone),
+  constraints: TimeWindow & { days?: number[] } = {},
+): Plan {
   const { today } = at
+  const hours = s.hours ?? defaultHours
   const candidates: Choice[] = []
   for (let day = target.day; day >= Math.max(today, target.day - 4); day--) {
-    if (day - monday(day) > 4) continue
+    if (constraints.days ? !constraints.days.includes(day) : day - monday(day) > 4) continue
     const free = times(s, {
       day,
       owner: target.account,
       length,
       at,
-      until: day === target.day ? Math.min(1080, target.start) : 1080,
+      from: constraints.exact ?? constraints.from,
+      until: Math.min(
+        hours.end,
+        day === target.day ? target.start : 1440,
+        constraints.until ?? 1440,
+        constraints.exact !== undefined ? constraints.exact + length : 1440,
+      ),
     })
     const start = free.at(-1)
     if (start === undefined) continue
@@ -222,9 +202,23 @@ export function preparation(s: Snapshot, target: Entry, length = 30, at = localT
   return { title: 'Prep for ' + target.title, options: candidates, revision: revision(s) }
 }
 
-export function offerTimes(s: Snapshot, link: LinkSpec, days: number[], at = localTime(s.zone)) {
+export function offerTimes(
+  s: Snapshot,
+  link: LinkSpec,
+  days: number[],
+  at = localTime(s.zone),
+  window: { from?: number; until?: number; exact?: number } = {},
+) {
   const available = days
-    .map((day) => ({ day, slots: bookable(s, link, day, at) }))
+    .map((day) => ({
+      day,
+      slots: bookable(s, link, day, at).filter(
+        (start) =>
+          start >= (window.from ?? 0) &&
+          start + link.length <= (window.until ?? 1440) &&
+          (window.exact === undefined || start === window.exact),
+      ),
+    }))
     .filter((d) => d.slots.length)
   const offers: { day: number; start: number }[] = []
   while (offers.length < 3) {

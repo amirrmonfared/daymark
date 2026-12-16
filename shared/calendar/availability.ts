@@ -1,5 +1,5 @@
-import { type Entry, type Snapshot, type LinkSpec, Limits } from './schema.ts'
-import { mainAccount, revision, type Change } from './schedule.ts'
+import { defaultHours, type Entry, type Snapshot, type LinkSpec, Limits } from './schema.ts'
+import { mainAccount, revision, type Plan, type Change } from './schedule.ts'
 import { localTime, type CalendarTime, range, monday, clock } from './dates.ts'
 export function unavailable(s: Snapshot, owner?: string) {
   return s.accounts.find(
@@ -21,10 +21,9 @@ export function blocks(s: Snapshot, e: Entry, owner: string) {
   const a = mainAccount(s, e.account)
   return a.checks || a.id === owner || a.mirrorTo.some((id) => id === owner || mainAccount(s, id).checks)
 }
-type SlotRequest = {
+type WindowRequest = {
   day: number
   owner: string
-  length: number
   from?: number
   until?: number
   buffer?: number
@@ -32,29 +31,42 @@ type SlotRequest = {
   notice?: number
   at?: CalendarTime
 }
-export function times(
-  s: Snapshot,
-  {
-    day,
-    owner,
-    length,
-    from = 540,
-    until = 1080,
-    buffer = 0,
-    skip,
-    notice = 15,
-    at = localTime(s.zone),
-  }: SlotRequest,
-) {
-  const { today, now } = at
-  const slots: number[] = []
-  if (unavailable(s, owner) || day < today) return slots
-  const entries = s.events.filter((e) => e.id !== skip && e.day === day && blocks(s, e, owner))
-  for (let t = from; t + length <= until; t += 15) {
-    if (day === today && t < now + notice) continue
-    if (!entries.some((e) => overlap(e, { day, start: t, duration: length }, buffer))) slots.push(t)
+export type Opening = { day: number; start: number; end: number }
+export function openings(s: Snapshot, request: WindowRequest): Opening[] {
+  const { day, owner, skip, notice = 15, at = localTime(s.zone) } = request
+  if (unavailable(s, owner) || day < at.today) return []
+  const hours = s.hours ?? defaultHours
+  const buffer = Math.max(hours.buffer, request.buffer ?? 0)
+  const from = Math.max(hours.start, request.from ?? 0)
+  const until = Math.min(hours.end, request.until ?? 1440)
+  let cursor = Math.max(from, day === at.today ? at.now + notice : 0)
+  const entries = s.events
+    .filter((e) => e.id !== skip && e.day === day && blocks(s, e, owner))
+    .sort((a, b) => a.start - b.start)
+  const gaps: Opening[] = []
+  function include(end: number) {
+    const start = from + Math.ceil((cursor - from) / 15) * 15
+    if (end - start >= 15) gaps.push({ day, start, end })
   }
+  for (const e of entries) {
+    if (e.start - buffer >= until) break
+    include(e.start - buffer)
+    cursor = Math.max(cursor, e.start + e.duration + buffer)
+  }
+  include(until)
+  return gaps
+}
+export function times(s: Snapshot, request: WindowRequest & { length: number }) {
+  const slots: number[] = []
+  for (const gap of openings(s, request))
+    for (let t = gap.start; t + request.length <= gap.end; t += 15) slots.push(t)
   return slots
+}
+export function checkedCalendars(s: Snapshot, owner: string) {
+  return s.accounts.filter(
+    (a) =>
+      a.checks || a.id === owner || a.mirrorTo.some((id) => id === owner || mainAccount(s, id).checks),
+  )
 }
 export function rejection(
   s: Snapshot,
@@ -91,8 +103,11 @@ export function rejection(
 }
 export function bookable(s: Snapshot, link: LinkSpec, d: number, at = localTime(s.zone)) {
   const slots: number[] = []
+  // Only an earlier booking of this single-use link can block a different day.
+  const events = s.events.filter((e) => e.day === d || (link.once && e.link === link.id))
+  const calendar = { ...s, events }
   for (let t = Math.ceil(link.from / 30) * 30; t + link.length <= link.until; t += 30) {
-    if (!rejection(s, link, d, t, at)) slots.push(t)
+    if (!rejection(calendar, link, d, t, at)) slots.push(t)
   }
   return slots
 }
@@ -130,5 +145,18 @@ export function validate(s: Snapshot, changes: Change[], rev: string) {
         '. Choose a different time.'
       )
   }
+  return ''
+}
+
+export function planError(s: Snapshot, plan: Plan, changes: Change[], at = localTime(s.zone)) {
+  const error = validate(s, changes, plan.revision)
+  if (error) return error
+  if (
+    (plan.slot || plan.weekly || plan.request) &&
+    changes.some(
+      ({ after }) => after && (after.day < at.today || (after.day === at.today && after.start < at.now)),
+    )
+  )
+    return 'This time has passed. Choose a new time.'
   return ''
 }

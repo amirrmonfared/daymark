@@ -181,11 +181,13 @@ export function Modal({
   close,
   children,
   wide = false,
+  icon,
 }: {
   title: string
   close: () => void
   children: ReactNode
   wide?: boolean
+  icon?: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -210,7 +212,10 @@ export function Modal({
     >
       <div>
         <div className="modalhead">
-          <h2 id={titleId}>{title}</h2>
+          {icon && <span className="dialogicon">{icon}</span>}
+          <h2 className="space" id={titleId}>
+            {title}
+          </h2>
           <IconButton label="Close" onClick={close}>
             <X />
           </IconButton>
@@ -370,14 +375,17 @@ export function Tick({ on }: { on: boolean }) {
 }
 export function Detail({ event: e, s }: { event: Entry; s: Snapshot }) {
   return (
-    <div className="stack gap12">
-      <div className="row">
+    <div className="stack gap12 eventdetail">
+      <div
+        className="row moment"
+        data-tone={e.kind === EventKind.Focus ? 'violet' : mainAccount(s, e.account).tone}
+      >
         <Clock3 />
         {dayName(e.day)} · {range(e)}
       </div>
       <div className="row">
         <Logo name={mainAccount(s, e.account).provider} />
-        {mainAccount(s, e.account).address}
+        {mainAccount(s, e.account).name} · {mainAccount(s, e.account).address}
       </div>
       {e.guests.length > 0 && (
         <div className="row">

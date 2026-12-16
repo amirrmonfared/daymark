@@ -1,6 +1,19 @@
 import { useState } from 'react'
 import {
   ChevronRight,
+  CalendarPlus,
+  CalendarDays,
+  Clock3,
+  Timer,
+  UsersRound,
+  MapPin,
+  AlignLeft,
+  Headphones,
+  Heart,
+  ListChecks,
+  WandSparkles,
+  Check,
+  Globe2,
   LockKeyhole,
   Trash2,
   Pin,
@@ -24,7 +37,8 @@ import {
   ended,
   localTime,
 } from '../../shared/calendar/index.ts'
-import { brandNames, Logo, Select, Modal, IconButton, Detail } from '../ui.tsx'
+import { Caption } from '../fields.tsx'
+import { brandNames, Logo, Select, Modal, IconButton, Detail, EventIcon } from '../ui.tsx'
 
 import type { Common } from './types.ts'
 export function EventForm({
@@ -45,6 +59,8 @@ export function EventForm({
 }) {
   const [e, set] = useState(initial)
   const [edit, setEdit] = useState(!existing)
+  const [icons, showIcons] = useState(false)
+  const [invitees, setInvitees] = useState(initial.guests.join(', '))
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState('')
   const [rev] = useState(() => revision(s))
@@ -55,7 +71,11 @@ export function EventForm({
   }
   const description = account.mirrorTo.map((id) => mainAccount(s, id).name).join(', ')
   return (
-    <Modal title={existing ? (edit ? 'Edit event' : existing.title) : 'New event'} close={close}>
+    <Modal
+      icon={existing ? <EventIcon e={e} size={20} /> : <CalendarPlus />}
+      title={existing ? (edit ? 'Edit event' : existing.title) : 'New event'}
+      close={close}
+    >
       {!edit && existing ? (
         <>
           <div className="stack">
@@ -139,34 +159,96 @@ export function EventForm({
             ev.preventDefault()
             const v = validate(s, [{ before: existing, after: e }], rev)
             if (v) return setError(v)
-            const event = { ...e, title: e.title.trim() }
-            if (e.guests.length || existing?.guests.length) return compare(event, existing)
+            const guests = invitees
+              .split(',')
+              .map((g) => g.trim())
+              .filter(Boolean)
+            const event = { ...e, title: e.title.trim(), guests }
+            if (!entrySchema.safeParse(event).success)
+              return setError('Review the event fields. Include at most 100 guests.')
+            if (guests.length || existing?.guests.length) return compare(event, existing)
             save(
               existing ? 'Event updated' : 'Event added',
               event.title + ' · ' + when(event) + ' · ' + account.name,
               {
                 events: [...s.events.filter((x) => x.id !== e.id), event],
-                accounts: s.accounts.map((a) => (a.id === event.account ? { ...a, show: true } : a)),
-                ...(e.kind === EventKind.Focus ? { focusVisible: true } : {}),
               },
             )
           }}
         >
-          <div className="stack gap12">
-            <label>
-              Title
+          <div className="eventeditor stack">
+            <div className="row titlefield">
+              <button
+                type="button"
+                aria-label="Event icon"
+                aria-expanded={icons}
+                title="Choose event icon"
+                onClick={() => showIcons(!icons)}
+                data-tone={e.kind === EventKind.Focus ? 'violet' : account.tone}
+              >
+                <EventIcon e={e} size={23} />
+              </button>
               <input
+                aria-label="Title"
                 required
                 maxLength={120}
                 value={e.title}
                 placeholder="What are you planning?"
                 onChange={(ev) => patch({ title: ev.target.value })}
               />
-            </label>
+            </div>
+            {icons && (
+              <fieldset className="iconpalette" aria-label="Event icons">
+                <IconButton
+                  label="Automatic"
+                  aria-pressed={!e.icon}
+                  onClick={() => {
+                    patch({ icon: undefined })
+                    showIcons(false)
+                  }}
+                >
+                  <WandSparkles />
+                </IconButton>
+                {entrySchema.shape.icon.unwrap().options.map((icon) => (
+                  <IconButton
+                    key={icon}
+                    label={brandNames[icon]}
+                    aria-pressed={e.icon === icon}
+                    onClick={() => {
+                      patch({ icon })
+                      showIcons(false)
+                    }}
+                  >
+                    <Logo name={icon} size={19} />
+                  </IconButton>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="typechoice" aria-label="Event type">
+              {(
+                [
+                  [EventKind.Meeting, 'Meeting', UsersRound],
+                  [EventKind.Focus, 'Focus', Headphones],
+                  [EventKind.Personal, 'Personal', Heart],
+                  [EventKind.Task, 'Task', ListChecks],
+                ] as const
+              ).map(([kind, label, Icon]) => (
+                <button
+                  type="button"
+                  key={kind}
+                  aria-pressed={e.kind === kind}
+                  onClick={() => patch({ kind, icon: undefined })}
+                >
+                  <Icon size={15} />
+                  {label}
+                </button>
+              ))}
+            </fieldset>
             <div className="fields">
               <label>
-                Calendar
+                <Caption icon={CalendarDays}>Calendar</Caption>
                 <Select
+                  aria-label="Calendar"
                   value={e.account}
                   disabled={!!existing}
                   onChange={(ev) => patch({ account: ev.target.value })}
@@ -179,41 +261,27 @@ export function EventForm({
                 </Select>
               </label>
               <label>
-                Type
-                <Select
-                  value={e.kind}
+                <Caption icon={Globe2}>Date · {s.zone}</Caption>
+                <input
+                  aria-label="Date"
+                  required
+                  type="date"
+                  disabled={e.pinned}
+                  min="1970-01-01"
+                  max="2200-12-31"
+                  value={iso(e.day)}
                   onChange={(ev) =>
-                    patch({
-                      kind: entrySchema.shape.kind.parse(ev.target.value),
-                      icon: undefined,
-                    })
+                    ev.target.value &&
+                    patch({ day: dayOffset(new Date(ev.target.value + 'T00:00:00Z')) })
                   }
-                >
-                  <option value={EventKind.Meeting}>Meeting</option>
-                  <option value={EventKind.Focus}>Focus time</option>
-                  <option value={EventKind.Personal}>Personal</option>
-                  <option value={EventKind.Task}>Task</option>
-                </Select>
+                />
               </label>
             </div>
-            <label>
-              Date in {s.zone}
-              <input
-                required
-                type="date"
-                disabled={e.pinned}
-                min="1970-01-01"
-                max="2200-12-31"
-                value={iso(e.day)}
-                onChange={(ev) =>
-                  ev.target.value && patch({ day: dayOffset(new Date(ev.target.value + 'T00:00:00Z')) })
-                }
-              />
-            </label>
-            <div className="fields">
+            <div className="timefields">
               <label>
-                Start
+                <Caption icon={Clock3}>Start</Caption>
                 <input
+                  aria-label="Start"
                   required
                   type="time"
                   disabled={e.pinned}
@@ -222,8 +290,9 @@ export function EventForm({
                 />
               </label>
               <label>
-                Minutes
+                <Caption icon={Timer}>Minutes</Caption>
                 <input
+                  aria-label="Minutes"
                   required
                   type="number"
                   disabled={e.pinned}
@@ -233,51 +302,69 @@ export function EventForm({
                   onChange={(ev) => patch({ duration: +ev.target.value })}
                 />
               </label>
+              <div className="presets">
+                <small aria-live="polite">
+                  {e.duration && e.start + e.duration <= 1440
+                    ? 'Ends at ' + clock(e.start + e.duration)
+                    : 'Check duration'}
+                </small>
+                <div className="row">
+                  {[15, 30, 45, 60, 90].map((t) => (
+                    <button
+                      type="button"
+                      key={t}
+                      aria-label={t + ' minutes'}
+                      aria-pressed={e.duration === t}
+                      disabled={e.pinned}
+                      onClick={() => patch({ duration: t })}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <label>
-              Event icon
-              <Select
-                value={e.icon || ''}
-                onChange={(ev) =>
-                  patch({ icon: entrySchema.shape.icon.parse(ev.target.value || undefined) })
-                }
-              >
-                <option value="">Automatic</option>
-                {Object.entries(brandNames).map(([v, label]) => (
-                  <option key={v} value={v}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label>
-              Guests
-              <input
-                value={e.guests.join(',')}
-                placeholder="Names or emails · no invites sent"
-                onChange={(ev) => patch({ guests: ev.target.value ? ev.target.value.split(',') : [] })}
-              />
-            </label>
-            <label>
-              Location or meeting link
-              <input
-                value={e.place || ''}
-                maxLength={300}
-                onChange={(ev) => patch({ place: ev.target.value })}
-                placeholder="Office or https://…"
-              />
-            </label>
-            <label>
-              Notes
-              <input
-                value={e.note || ''}
-                placeholder="Add context"
-                onChange={(ev) => patch({ note: ev.target.value })}
-              />
-            </label>
-            <small className="row">
-              <Logo name={account.provider} />
-              {account.address} · {account.write ? 'Publishes title and time' : 'Saved locally'}
+            <div className="detailfields">
+              <label>
+                <UsersRound />
+                <input
+                  aria-label="Guests"
+                  value={invitees}
+                  placeholder="Guests · separate with commas"
+                  onChange={(ev) => setInvitees(ev.target.value)}
+                />
+              </label>
+              <label>
+                <MapPin />
+                <input
+                  aria-label="Location or meeting link"
+                  value={e.place || ''}
+                  maxLength={300}
+                  onChange={(ev) => patch({ place: ev.target.value })}
+                  placeholder="Location or meeting link"
+                />
+              </label>
+              <label>
+                <AlignLeft />
+                <textarea
+                  aria-label="Notes"
+                  value={e.note || ''}
+                  maxLength={5000}
+                  rows={2}
+                  placeholder="Add notes or an agenda"
+                  onChange={(ev) => patch({ note: ev.target.value })}
+                />
+              </label>
+            </div>
+            <small className="row eventowner">
+              <Logo name={account.provider} size={16} />
+              <span>
+                {account.address} · {account.write ? 'Publishes title and time' : 'Saved locally'}
+                {description ? ' · Busy on ' + description : ''}
+                {(!account.show || (e.kind === EventKind.Focus && !s.focusVisible)) &&
+                  ' · Hidden in this view'}
+                {invitees.trim() && ' · No invitations sent'}
+              </span>
             </small>
             {error && (
               <div role="alert" className="warning">
@@ -291,7 +378,8 @@ export function EventForm({
               Cancel
             </button>
             <button type="submit" className="btn primary">
-              {e.guests.length || existing?.guests.length ? 'Review change' : 'Save event'}
+              <Check />
+              {invitees.trim() || existing?.guests.length ? 'Review change' : 'Save event'}
             </button>
           </div>
         </form>

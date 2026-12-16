@@ -34,7 +34,7 @@ Start with **New event**, import an `.ics` file from **Settings**, or ask Daymar
 | Workflow | How it works |
 | --- | --- |
 | Plan the week | Switch between day, workweek, seven days and agenda. Drag an event to preview a move. Pin important appointments and search by title, notes or guests. |
-| Protect focus | Choose a weekly target and preferred block size. Review the proposed blocks or schedule prep before a meeting. |
+| Protect focus | Set hours, buffers and a weekly target. Compare two levels of focus coverage when time allows. Remove blocks individually or schedule prep before a meeting. |
 | Connect accounts | Set up Google and Microsoft in **Calendars & sync** and connect multiple identities. Each contributes its primary calendar. Mail and write access are independent choices. |
 | Separate work and home | Choose which calendars affect availability and which destinations receive a private Busy copy. Hiding an event does not make that time bookable. |
 | Triage requests | Review up to ten starred Gmail or flagged Outlook inbox messages per connected account. Turn a thread into a proposed meeting and preview a reply. |
@@ -42,11 +42,19 @@ Start with **New event**, import an `.ics` file from **Settings**, or ask Daymar
 
 ### Review before applying
 
-A local model can translate a request into an intent. The scheduling code checks exact times and conflicts. Compare **Current** with **Proposed**, choose an option and apply it. The latest owner edit can be undone until a subsequent change supersedes it.
+Ask “Find 75 minutes tomorrow morning for architecture work.” Choose a time, then refine it with “45 minutes after 2pm on Personal.” Compare **Current** with **Proposed** and apply your selection. The latest owner edit can be undone until a subsequent change supersedes it.
 
 ![A 75-minute focus proposal with two options, displayed on the live calendar](docs/proposal.png)
 
-The build attempts to compile a Swift helper on macOS. With Apple Intelligence available, it uses the on-device Foundation Models framework. You can also configure a local Ollama model. Without a model, common English scheduling commands use built-in rules. Only the typed request goes to the selected interpreter. The interpreter gets no access to calendar tools.
+The build attempts to compile a Swift helper on macOS. With Apple Intelligence available, it uses the on-device Foundation Models framework. You can also configure a local Ollama model. Without a model, common English scheduling commands use built-in rules. Only the typed request goes to the selected interpreter. The interpreter gets no access to calendar tools. [Optional OpenAI and Anthropic adapters](docs/connections.md#optional-cloud-interpretation) require server configuration and a separate choice in the assistant.
+
+### Inside the calendar
+
+Pick an event icon, compare durations and see the end time before saving. Use **Week in review** for the mix of meetings and deep work. The striped bars in **Focus time** show what could fit before anything moves.
+
+| [Event editor](docs/event-editor.png) | [Focus forecast](docs/focus-rules.png) |
+| --- | --- |
+| ![Event editor with Google Meet icon, attendee and agenda fields](docs/event-editor.png) | ![Focus hours and a preview of the week](docs/focus-rules.png) |
 
 ### Booking pages
 
@@ -65,7 +73,9 @@ Daymark is an early single-owner application. Local events, availability rules, 
 
 ## Guides
 
-- [Connect Google, Microsoft or a local model](docs/connections.md)
+- [Plan your week and refine a proposal](docs/assistant.md)
+- [Connect Google, Microsoft and optional AI providers](docs/connections.md)
+- [Review the assistant evaluation results and limitations](docs/evaluations.md)
 - [Share guest pages, back up data and recover](docs/hosting.md)
 - [Install a verified build or roll back](docs/delivery.md)
 - [Engineering plan and acceptance criteria](docs/engineering-plan.md)

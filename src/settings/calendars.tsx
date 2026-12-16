@@ -1,15 +1,30 @@
 import { api, download, messageOf } from '../api.ts'
 import { useState } from 'react'
-import { Plus, ChevronRight, LockKeyhole } from 'lucide-react'
+import { Caption, SwitchRow } from '../fields.tsx'
 import {
-  type Account,
-  type Data,
-  Provider,
-  Color,
-  accountSchema,
-  uid,
-} from '../../shared/calendar/index.ts'
-import { Logo, Toggle, Select, Modal } from '../ui.tsx'
+  Plus,
+  ChevronRight,
+  LockKeyhole,
+  CalendarSync,
+  UserRound,
+  LogOut,
+  RefreshCw,
+  Palette,
+  Check,
+  CalendarDays,
+  Eye,
+  CalendarCheck,
+  Mail,
+  Download,
+  CalendarPlus,
+  Upload,
+  CloudOff,
+  Globe2,
+  Bot,
+  Unplug,
+} from 'lucide-react'
+import { type Account, type Data, Provider, Color, uid } from '../../shared/calendar/index.ts'
+import { Logo, Toggle, Modal, IconButton } from '../ui.tsx'
 
 import type { Common } from './types.ts'
 import { Providers } from './providers.tsx'
@@ -55,9 +70,10 @@ export function SyncSettings({
     </div>
   )
   return (
-    <Modal title="Calendars & sync" wide close={close}>
+    <Modal icon={<CalendarSync />} title="Calendars & sync" wide close={close}>
       <div className="settings">
-        <nav className="accountlist">
+        <nav className="accountlist" aria-label="Calendars">
+          <div className="eyebrow">Calendars · {accounts.length}</div>
           {accounts.map((x) => (
             <button
               type="button"
@@ -69,7 +85,9 @@ export function SyncSettings({
                 setError('')
               }}
             >
-              <Logo name={x.provider} />
+              <span className="accountglyph" data-tone={x.tone}>
+                {x.online ? <Logo name={x.provider} size={17} /> : <CloudOff size={17} />}
+              </span>
               <span className="column space">
                 <b>{x.name}</b>
                 <small>{x.online ? x.address : 'Check sync'}</small>
@@ -80,7 +98,7 @@ export function SyncSettings({
           <button
             type="button"
             className="row addAccount"
-            aria-pressed={!a}
+            aria-pressed={selected === 'add'}
             onClick={() => {
               pick('add')
               setError('')
@@ -88,38 +106,114 @@ export function SyncSettings({
           >
             <Plus size={16} /> Add calendar
           </button>
+          <button
+            type="button"
+            className="row profiletab"
+            aria-pressed={selected === 'profile'}
+            onClick={() => pick('profile')}
+          >
+            <UserRound size={17} />
+            My profile
+          </button>
         </nav>
-        <div className="stack gap12">
-          {a ? (
+        <div className="stack gap12 accountsettings">
+          {selected === 'profile' ? (
             <>
+              <h3>My profile</h3>
               <label>
-                Calendar name
-                <input maxLength={50} value={a.name} onChange={(e) => set({ name: e.target.value })} />
+                <Caption icon={UserRound}>Your name on scheduling links</Caption>
+                <input value={owner} maxLength={60} onChange={(e) => setOwner(e.target.value)} />
               </label>
-              <label>
-                Color
-                <Select
-                  value={a.tone}
-                  onChange={(e) => set({ tone: accountSchema.shape.tone.parse(e.target.value) })}
+              <div className="options">
+                <SwitchRow icon={Globe2} label="Calendar time zone">
+                  <small>{s.zone}</small>
+                </SwitchRow>
+                <SwitchRow
+                  icon={Bot}
+                  label="Assistant"
+                  hint={
+                    s.capabilities.remoteAI
+                      ? 'Cloud requests require your selection in the assistant.'
+                      : 'Prompts stay on this device with the built-in options.'
+                  }
                 >
-                  {Object.values(Color).map((c) => (
-                    <option key={c} value={c}>
-                      {c[0].toUpperCase() + c.slice(1)}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              {a.issue && <div className="warning">{a.issue}</div>}
-              {a.provider !== Provider.Local && (
-                <small>
-                  {a.address} · {a.write ? 'Read and publish' : 'Read only'}
-                  {a.synced ? ' · Synced ' + new Date(a.synced).toLocaleTimeString() : ''}
+                  <small>{s.capabilities.ai}</small>
+                </SwitchRow>
+              </div>
+            </>
+          ) : a ? (
+            <>
+              <div className="accountheading row">
+                <span className="accountglyph" data-tone={a.tone}>
+                  <Logo name={a.provider} size={21} />
+                </span>
+                <div className="column space">
+                  <h3>{a.name || 'New calendar'}</h3>
+                  <small>{a.address}</small>
+                </div>
+                <small className="statuspill">
+                  {a.provider === Provider.Local
+                    ? 'Local'
+                    : !a.online
+                      ? 'Offline'
+                      : a.write
+                        ? 'Read and publish'
+                        : 'Read only'}
                 </small>
-              )}
-              {toggle('Show in calendar', a.show, () => set({ show: !a.show }))}
-              {toggle('Check availability before booking', a.checks, () => set({ checks: !a.checks }))}
-              {a.mailGranted &&
-                toggle('Include starred or flagged mail', a.inbox, () => set({ inbox: !a.inbox }))}
+              </div>
+              <div className="fields appearance">
+                <label>
+                  <Caption icon={CalendarDays}>Calendar name</Caption>
+                  <input maxLength={50} value={a.name} onChange={(e) => set({ name: e.target.value })} />
+                </label>
+                <fieldset className="swatchfield">
+                  <legend>
+                    <Caption icon={Palette}>Color</Caption>
+                  </legend>
+                  <div className="row">
+                    {Object.values(Color).map((tone) => (
+                      <button
+                        type="button"
+                        key={tone}
+                        title={tone}
+                        aria-label={tone + ' calendar color'}
+                        aria-pressed={tone === a.tone}
+                        data-tone={tone}
+                        onClick={() => set({ tone })}
+                      >
+                        {tone === a.tone && <Check size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+              {a.issue && <div className="warning">{a.issue}</div>}
+              {a.synced && <small>Last synced {new Date(a.synced).toLocaleString()}</small>}
+              <div className="options">
+                <SwitchRow icon={Eye} label="Show in calendar">
+                  <Toggle label="Show in calendar" on={a.show} act={() => set({ show: !a.show })} />
+                </SwitchRow>
+                <SwitchRow
+                  icon={CalendarCheck}
+                  label="Check availability before booking"
+                  hint="Protect busy times even when this calendar is hidden."
+                >
+                  <Toggle
+                    label="Check availability before booking"
+                    on={a.checks}
+                    act={() => set({ checks: !a.checks })}
+                  />
+                </SwitchRow>
+                {a.mailGranted && (
+                  <SwitchRow icon={Mail} label="Include starred or flagged mail">
+                    <Toggle
+                      label="Include starred or flagged mail"
+                      on={a.inbox}
+                      act={() => set({ inbox: !a.inbox })}
+                    />
+                  </SwitchRow>
+                )}
+              </div>
               <div className="projection stack gap8">
                 <b className="row">
                   <LockKeyhole size={15} /> Mirror as Busy
@@ -148,11 +242,12 @@ export function SyncSettings({
                 disabled={busy || dirty}
                 onClick={() => run(() => download(a.id))}
               >
+                <Download size={15} />
                 Export as iCalendar
               </button>
               {a.provider === Provider.Local ? (
                 <label>
-                  Import iCalendar (.ics)
+                  <Caption icon={Upload}>Import iCalendar (.ics)</Caption>
                   <small>
                     Repeating events become individual entries from 30 days ago through the next 365
                     days.
@@ -180,12 +275,13 @@ export function SyncSettings({
                   onClick={() => {
                     if (
                       window.confirm(
-                        'Disconnect this account and pause its links? Imported events will disappear. Existing copies stay on the disconnected provider.',
+                        'Disconnect and keep this as a local calendar? Its links will pause. Imported events and mail previews will disappear. Copies already published to this provider will stay there.',
                       )
                     )
                       void run(() => update(api.disconnect(a.id, s.version)))
                   }}
                 >
+                  <Unplug size={15} />
                   Disconnect account
                 </button>
               )}
@@ -194,7 +290,7 @@ export function SyncSettings({
             <>
               <Providers state={s} accept={accept} disabled={busy || dirty} run={run} />
               <form
-                className="stack gap8"
+                className="localadd"
                 onSubmit={(e) => {
                   e.preventDefault()
                   if (!name.trim()) return
@@ -219,7 +315,7 @@ export function SyncSettings({
                 }}
               >
                 <label>
-                  New local calendar
+                  <Caption icon={CalendarPlus}>New local calendar</Caption>
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -238,30 +334,23 @@ export function SyncSettings({
               {error}
             </div>
           )}
-          <label>
-            Your name on scheduling links
-            <input value={owner} maxLength={60} onChange={(e) => setOwner(e.target.value)} />
-          </label>
-          <small>
-            {s.zone} · {s.capabilities.ai}
-          </small>
-          {s.capabilities.paired && (
-            <button
-              type="button"
-              className="link"
-              onClick={() =>
-                run(async () => {
-                  await api.logout()
-                  location.reload()
-                })
-              }
-            >
-              Sign out this browser
-            </button>
-          )}
         </div>
       </div>
       <div className="actions row">
+        {s.capabilities.paired && (
+          <IconButton
+            label="Sign out this browser"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api.logout()
+                location.reload()
+              })
+            }
+          >
+            <LogOut />
+          </IconButton>
+        )}
         {s.accounts.some((b) => b.provider !== Provider.Local) && (
           <button
             type="button"
@@ -269,6 +358,7 @@ export function SyncSettings({
             disabled={busy || dirty}
             onClick={() => run(() => update(api.sync()))}
           >
+            <RefreshCw />
             {busy ? 'Syncing…' : 'Sync now'}
           </button>
         )}

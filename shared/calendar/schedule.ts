@@ -1,7 +1,22 @@
 import { Color, type Entry, type Snapshot, EventKind, Provider } from './schema.ts'
 export type Change = { before?: Entry; after: Entry } | { before: Entry; after?: never }
 export type Choice = { label: string; why: string; changes: Change[] }
+export type SlotSpec = {
+  days: number[]
+  title: string
+  kind: Entry['kind']
+  account: string
+  length: number
+  entry?: Entry
+  from?: number
+  until?: number
+  exact?: number
+}
 export type Plan = {
+  slot?: SlotSpec
+  reason?: string
+  weekly?: { target: number; scheduled: number }
+
   title: string
   options: Choice[]
   request?: string
@@ -29,6 +44,7 @@ export const revision = (s: Snapshot) =>
     s.accounts.map(({ show, synced, ...a }) => a),
     s.archive,
     s.links,
+    s.hours,
     s.goal,
     s.block,
   ])
@@ -85,4 +101,10 @@ export function project(s: Snapshot, destination: string) {
       duration: e.duration,
       title: 'Busy',
     }))
+}
+
+export function selectedChoice(plan: Plan | undefined, index: number, excluded: ReadonlySet<string>) {
+  const option = plan?.options[index]
+  if (!option || !plan?.weekly || !excluded.size) return option
+  return { ...option, changes: option.changes.filter((c) => !c.after || !excluded.has(c.after.id)) }
 }

@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Clock3, Globe2, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react'
+import { Caption } from './fields.tsx'
+import {
+  UserRound,
+  Mail,
+  CalendarPlus,
+  CalendarDays,
+  Sun,
+  Sunset,
+  Clock3,
+  Globe2,
+  CheckCircle2,
+  ArrowRight,
+  ArrowLeft,
+} from 'lucide-react'
 import { Mark, Dawn, Select } from './ui.tsx'
 import { api, messageOf } from './api.ts'
 
@@ -36,6 +49,9 @@ export function Guest({ id }: { id: string }) {
   const [error, setError] = useState('')
   const [day, pick] = useState('')
   const [time, select] = useState('')
+  const [twelve, setTwelve] = useState(false)
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
   const [booked, setBooked] = useState('')
   const [sending, setSending] = useState(false)
   useEffect(() => {
@@ -49,8 +65,26 @@ export function Guest({ id }: { id: string }) {
   const slots = page?.slots || []
   const key = (t: string) => fmt(t, { day: 'numeric', month: 'long', weekday: 'long' })
   const dates = [...new Map(slots.map((t) => [key(t), t])).entries()]
-  const chosen = day || dates[0]?.[0]
-  const clock = (t: string) => fmt(t, { hour: '2-digit', minute: '2-digit' })
+  const chosen = dates.some(([d]) => d === day) ? day : dates[0]?.[0]
+  const clock = (t: string) =>
+    fmt(t, { hour: twelve ? 'numeric' : '2-digit', minute: '2-digit', hour12: twelve })
+  const range = (start: string) =>
+    clock(start) + ' – ' + clock(new Date(Date.parse(start) + (page?.length ?? 0) * 60000).toISOString())
+  const available = slots.filter((t) => key(t) === chosen)
+  const beforeNoon = (t: string) => Number(fmt(t, { hour: '2-digit', hourCycle: 'h23' })) < 12
+  async function refresh() {
+    setSending(true)
+    try {
+      const updated = await api.availability(id)
+      setPage(updated)
+      select('')
+      setError('')
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setSending(false)
+    }
+  }
   return (
     <div className="guest">
       <div className="guesttop row">
@@ -60,6 +94,11 @@ export function Guest({ id }: { id: string }) {
       {!page ? (
         <div className="stack">
           <h2>{error || 'Finding free times…'}</h2>
+          {error && (
+            <button type="button" className="btn quiet" onClick={refresh} disabled={sending}>
+              Refresh times
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -83,8 +122,9 @@ export function Guest({ id }: { id: string }) {
                 <Globe2 size={16} /> Host · {page.zone}
               </span>
               <label>
-                Your time zone
+                <Caption icon={Globe2}>Your time zone</Caption>
                 <Select
+                  aria-label="Your time zone"
                   value={zone}
                   onChange={(ev) => {
                     setZone(ev.target.value)
@@ -105,13 +145,14 @@ export function Guest({ id }: { id: string }) {
                   <CheckCircle2 size={34} color="var(--accent)" />
                   <h2>You’re booked</h2>
                   <p>
-                    {key(time)} at {clock(time)} · {zone}
+                    {key(time)} · {range(time)} · {zone}
                   </p>
                   <button
                     type="button"
                     className="btn primary"
                     onClick={() => download(page, time, booked)}
                   >
+                    <CalendarPlus />
                     Add to calendar
                   </button>
                   <small>Save this event now. No email confirmation is sent.</small>
@@ -119,7 +160,7 @@ export function Guest({ id }: { id: string }) {
               ) : error ? (
                 <>
                   <h2>{error}</h2>
-                  <button type="button" className="link" onClick={() => location.reload()}>
+                  <button type="button" className="link" disabled={sending} onClick={refresh}>
                     Refresh times
                   </button>
                 </>
@@ -148,16 +189,48 @@ export function Guest({ id }: { id: string }) {
                   <button type="button" className="link" onClick={() => select('')} disabled={sending}>
                     <ArrowLeft size={16} /> Choose another time
                   </button>
-                  <h2>
-                    {key(time)} · {clock(time)}
-                  </h2>
+                  <div className="slotchoice stack gap8">
+                    <h2>{key(time)}</h2>
+                    <b className="row">
+                      <Clock3 size={16} />
+                      {range(time)} · {zone}
+                    </b>
+                    {page.zone !== zone && (
+                      <small>
+                        For {page.owner} ·{' '}
+                        {new Date(time).toLocaleString('en-GB', {
+                          weekday: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: page.zone,
+                          hour12: twelve,
+                        })}{' '}
+                        · {page.zone}
+                      </small>
+                    )}
+                  </div>
                   <label>
-                    Your name
-                    <input name="name" autoComplete="name" required maxLength={70} />
+                    <Caption icon={UserRound}>Your name</Caption>
+                    <input
+                      name="name"
+                      value={name}
+                      onChange={(ev) => setName(ev.target.value)}
+                      autoComplete="name"
+                      required
+                      maxLength={70}
+                    />
                   </label>
                   <label>
-                    Email address
-                    <input name="email" autoComplete="email" type="email" required maxLength={254} />
+                    <Caption icon={Mail}>Email address</Caption>
+                    <input
+                      name="email"
+                      value={email}
+                      onChange={(ev) => setEmail(ev.target.value)}
+                      autoComplete="email"
+                      type="email"
+                      required
+                      maxLength={254}
+                    />
                   </label>
                   <small>
                     Your contact details go to the host. You can download the event after booking.
@@ -168,7 +241,17 @@ export function Guest({ id }: { id: string }) {
                 </form>
               ) : dates.length ? (
                 <>
-                  <h2>Choose a time</h2>
+                  <div className="row">
+                    <h2 className="space">Choose a time</h2>
+                    <fieldset className="clockmode" aria-label="Time format">
+                      <button type="button" aria-pressed={twelve} onClick={() => setTwelve(true)}>
+                        12h
+                      </button>
+                      <button type="button" aria-pressed={!twelve} onClick={() => setTwelve(false)}>
+                        24h
+                      </button>
+                    </fieldset>
+                  </div>
                   <div className="datepick">
                     {dates.map(([date, t]) => (
                       <button
@@ -183,19 +266,48 @@ export function Guest({ id }: { id: string }) {
                       </button>
                     ))}
                   </div>
-                  <b>{chosen}</b>
-                  <div className="slotgrid">
-                    {slots
-                      .filter((t) => key(t) === chosen)
-                      .map((t) => (
-                        <button type="button" key={t} className="btn quiet" onClick={() => select(t)}>
-                          {clock(t)}
-                        </button>
-                      ))}
+                  <div className="row">
+                    <CalendarDays size={16} />
+                    <b className="space">{chosen}</b>
+                    <small>{available.length} open</small>
+                  </div>
+                  <div className="slotperiods">
+                    {([true, false] as const).map((morning) => {
+                      const group = available.filter((t) => beforeNoon(t) === morning)
+                      if (!group.length) return null
+                      const Icon = morning ? Sun : Sunset
+                      return (
+                        <section key={String(morning)}>
+                          <h3 className="row">
+                            <Icon size={15} />
+                            {morning ? 'Morning' : 'Afternoon & evening'}
+                          </h3>
+                          <div className="slotgrid">
+                            {group.map((t) => (
+                              <button
+                                type="button"
+                                key={t}
+                                className="btn quiet"
+                                onClick={() => select(t)}
+                                title={range(t)}
+                              >
+                                {clock(t)}
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                      )
+                    })}
                   </div>
                 </>
               ) : (
-                <p>No open times in the next two weeks.</p>
+                <>
+                  <h2>No open times</h2>
+                  <p>No open times in the next two weeks.</p>
+                  <button type="button" className="btn quiet" disabled={sending} onClick={refresh}>
+                    Refresh times
+                  </button>
+                </>
               )}
             </section>
           </div>

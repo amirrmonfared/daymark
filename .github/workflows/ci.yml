@@ -25,6 +25,8 @@ jobs:
       - name: Type-check, build once and package
         run: npm run package
       - run: npm test
+      - name: Replay synthetic assistant evaluations offline
+        run: npm run eval
       - run: npm run test:package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

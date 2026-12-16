@@ -54,7 +54,7 @@ export const api = {
     request('import', stateSchema, { id, text, version }),
   configure: (input: AppSetup) => request('application', stateSchema, input),
   connect: (input: ConnectInput) => request('connect', authorization, input),
-  interpret: (text: string) => request('intent', interpretation, { text }),
+  interpret: (text: string, cloud?: string) => request('intent', interpretation, { text, cloud }),
   availability: (id: string) => request('book/' + encodeURIComponent(id), guestPage),
   book: (id: string, input: BookingInput) => request('book/' + encodeURIComponent(id), booked, input),
   pair: (code: string) => request('pair', done, { code }),

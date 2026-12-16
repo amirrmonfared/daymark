@@ -42,3 +42,13 @@ On a compatible Mac with Swift, the build tries to compile [the Apple helper](..
 For [Ollama](https://docs.ollama.com/api/chat), run a locally installed model that supports structured responses on `127.0.0.1:11434`. Set `DAYMARK_OLLAMA_MODEL` to its exact name and restart. This takes precedence over Apple Intelligence. Choose a local model if requests must remain on the device. Review your model server's logging and network settings.
 
 Try “Brief me on today”, “Reserve 75 minutes tomorrow morning for architecture work”, “Plan my focus goal next week”, or “Offer times for an intro call”. Review dates and amounts before applying. Ambiguous language and multiple requests in one prompt can be misinterpreted.
+
+## Optional cloud interpretation
+
+By default, Daymark never calls OpenAI or Anthropic. To enable one, set `DAYMARK_AI_PROVIDER` to `openai` or `anthropic`, set `DAYMARK_AI_MODEL` to a model available to your API account that supports structured responses, and supply `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` for that provider in the server environment. Restart Daymark. Do not put keys in a browser field, commit them or include them in an issue. A signed-in desktop client does not configure this API access.
+
+With a cloud provider configured, the assistant starts with **Local rules**. Select the checkbox naming the provider to allow new typed prompts to go there while the panel remains open. Reloading clears that selection. Turn it off at any time. A configured cloud provider takes precedence over the local model. Remove `DAYMARK_AI_PROVIDER` and restart to restore normal on-device model selection.
+
+The server sends the typed prompt with fixed instructions and a response schema. It does not attach calendar records, mail, app credentials or prior turns. Anything you type can itself be sensitive. No tools are exposed. A returned title must be grounded in the request. The browser independently computes the times. Refinements, the daily brief, inbox proposals and weekly plans run locally.
+
+The adapters use [OpenAI Responses structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs) with `store: false` or [Anthropic Messages structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). Check the provider's data policies, model support and pricing before enabling one. A timeout, refusal or invalid result falls back to local rules. Review every proposed destination, title and time before applying.

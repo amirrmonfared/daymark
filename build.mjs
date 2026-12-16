@@ -76,7 +76,8 @@ const page = `<!doctype html>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${favicon}">
 <meta name="theme-color" content="#f7f8fb"><title>Daymark · Calendar</title>
 <style>@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:100 900;font-display:swap}
-${read('src/style.css')}</style></head>
+${read('src/style.css')}
+${read('src/interior.css')}</style></head>
 <body><main id="root"></main><script src="/app.js"></script>
 <!-- ${(notices + '\n' + read('NOTICES.md')).replaceAll('--', '–')} --></body></html>`
 mkdirSync('dist', { recursive: true })

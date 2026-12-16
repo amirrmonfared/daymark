@@ -9,9 +9,9 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
 const dirty = !!git('status', '--porcelain', '--untracked-files=normal')
 const name = 'daymark-' + version + '-' + commit.slice(0, 12) + (dirty ? '-dev' : '') + '.tar.gz'
 const output = 'release'
-const source = git('ls-files', '--', 'server', 'shared')
+const source = git('ls-files', '--', 'server', 'shared', 'evals')
   .split('\n')
-  .filter((path) => path.endsWith('.ts'))
+  .filter((path) => /\.(ts|mjs|jsonl)$/.test(path))
 const files = [
   ...source,
   'dist/index.html',
@@ -24,6 +24,8 @@ const files = [
   '.env.example',
   'scripts/Intent.swift',
   'docs/connections.md',
+  'docs/assistant.md',
+  'docs/evaluations.md',
   'docs/hosting.md',
   'docs/delivery.md',
 ].sort()

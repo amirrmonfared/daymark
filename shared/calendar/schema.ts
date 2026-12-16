@@ -78,11 +78,28 @@ const link = z.object({
   once: z.boolean(),
   active: z.boolean(),
 })
+export const Preference = { Any: 'any', Morning: 'morning', Afternoon: 'afternoon' } as const
+export const planningHours = z
+  .strictObject({
+    start: minute,
+    end: minute,
+    buffer: z.int().min(0).max(60),
+    preferred: z.enum(Preference),
+  })
+  .refine((value) => value.end - value.start >= 30)
+export type PlanningHours = z.infer<typeof planningHours>
+export const defaultHours: PlanningHours = {
+  start: 540,
+  end: 1080,
+  buffer: 0,
+  preferred: Preference.Any,
+}
 const editable = z.strictObject({
   owner: name.max(60),
   accounts: z.array(accountSchema).min(1).max(Limits.accounts),
   events: z.array(entrySchema).max(Limits.events),
   links: z.array(link).max(Limits.links),
+  hours: planningHours.optional(),
   goal: z.int().min(60).max(1200),
   block: z.int().min(15).max(360),
   focusVisible: z.boolean(),
@@ -131,6 +148,7 @@ export const stateSchema = snapshotSchema.extend({
     google: z.boolean(),
     microsoft: z.boolean(),
     ai: z.string(),
+    remoteAI: z.boolean(),
     guest: z.url({ protocol: /^https?$/ }),
     localOnly: z.boolean(),
   }),

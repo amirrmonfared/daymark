@@ -32,7 +32,10 @@ export const guestPage = z.strictObject({
   slots: z.array(z.iso.datetime()),
 })
 export const booked = z.strictObject({ id: z.uuid() })
-export const intentInput = z.strictObject({ text: z.string().trim().min(1).max(800) })
+export const intentInput = z.strictObject({
+  text: z.string().trim().min(1).max(800),
+  cloud: z.enum(['OpenAI', 'Anthropic']).optional(),
+})
 export const booking = z.strictObject({
   name: z
     .string()
@@ -44,9 +47,29 @@ export const booking = z.strictObject({
   start: z.iso.datetime(),
   rules: z.string().length(64),
 })
-export const intentSchema = z.object({
-  action: z.enum(['focus', 'create', 'move', 'prep', 'agenda', 'offer', 'unknown']),
+export const Action = {
+  Focus: 'focus',
+  Create: 'create',
+  Move: 'move',
+  Prep: 'prep',
+  Agenda: 'agenda',
+  Offer: 'offer',
+  Insights: 'insights',
+  Free: 'free',
+  Unknown: 'unknown',
+} as const
+export const Relation = {
+  At: 'at',
+  After: 'after',
+  Before: 'before',
+  Between: 'between',
+  Any: 'any',
+} as const
+const modelClock = z.string().regex(/^(?:([01]\d|2[0-3]):[0-5]\d)?$/)
+export const intentSchema = z.strictObject({
+  action: z.enum(Action),
   title: z.string().trim().max(200),
+  calendar: z.string().trim().max(200),
   minutes: z.int().min(0).max(540),
   day: z.enum([
     'today',
@@ -62,7 +85,9 @@ export const intentSchema = z.object({
     'next week',
   ]),
   period: z.enum(['morning', 'afternoon', 'any']),
-  time: z.string().regex(/^(?:([01]\d|2[0-3]):[0-5]\d)?$/),
+  time: modelClock,
+  relation: z.enum(Relation),
+  endTime: modelClock,
 })
 export type Intent = z.infer<typeof intentSchema>
 

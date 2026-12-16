@@ -1,5 +1,27 @@
 import { useState } from 'react'
-import { ArrowLeft, Plus, Copy, Eye, Pencil, Check, LockKeyhole, SearchCheck } from 'lucide-react'
+import { Caption, SwitchRow } from './fields.tsx'
+import { LinkStarters, LinkPreview } from './link-preview.tsx'
+import {
+  Link2,
+  UserRound,
+  Timer,
+  Hourglass,
+  Sun,
+  Sunset,
+  Ticket,
+  Radio,
+  CalendarClock,
+  Pause,
+  Play,
+  ArrowLeft,
+  Plus,
+  Copy,
+  Eye,
+  Pencil,
+  Check,
+  LockKeyhole,
+  SearchCheck,
+} from 'lucide-react'
 import {
   type LinkSpec,
   type Data,
@@ -32,6 +54,22 @@ export function Links({
   const [form, setForm] = useState<LinkSpec>()
   const [copy, setCopy] = useState('')
   const [error, setError] = useState('')
+  function create(patch: Partial<LinkSpec> = {}) {
+    setForm({
+      id: uid(),
+      name: '',
+      account: 'work',
+      length: 30,
+      buffer: 15,
+      from: 540,
+      until: 1020,
+      once: false,
+      active: true,
+      ...patch,
+    })
+    setError('')
+    setCopy('')
+  }
   const change = (p: Partial<LinkSpec>) => {
     if (form) setForm({ ...form, ...p })
     setError('')
@@ -46,7 +84,7 @@ export function Links({
     const past = slots.filter((t) => selectedDay === today && t < now + 60)
     const open = bookable(s, l, selectedDay).length
     return (
-      <Modal title="Check availability" close={close} wide>
+      <Modal icon={<CalendarClock />} title="Check availability" close={close} wide>
         <div className="stack gap12">
           <div className="row">
             <button type="button" className="link" onClick={() => inspect(undefined)}>
@@ -133,7 +171,12 @@ export function Links({
     )
   }
   return (
-    <Modal title={form ? 'Link settings' : 'Scheduling links'} close={close} wide={!form}>
+    <Modal
+      icon={<Link2 />}
+      title={form ? 'Link settings' : 'Scheduling links'}
+      close={close}
+      wide={!form}
+    >
       {form ? (
         <form
           onSubmit={async (ev) => {
@@ -144,7 +187,7 @@ export function Links({
               'Link saved',
               form.name + ' · ' + mainAccount(s, form.account).address,
               {
-                links: [...s.links.filter((l) => l.id !== form.id), form],
+                links: [...s.links.filter((l) => l.id !== form.id), { ...form, name: form.name.trim() }],
               },
             )
             if (ok) setForm(undefined)
@@ -152,8 +195,9 @@ export function Links({
         >
           <div className="stack gap12">
             <label>
-              Meeting name
+              <Caption icon={Link2}>Meeting name</Caption>
               <input
+                placeholder="e.g. Founder office hours"
                 value={form.name}
                 required
                 maxLength={70}
@@ -161,7 +205,7 @@ export function Links({
               />
             </label>
             <label>
-              Organizer and destination
+              <Caption icon={UserRound}>Organizer and destination</Caption>
               <Select value={form.account} onChange={(ev) => change({ account: ev.target.value })}>
                 {s.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -172,7 +216,7 @@ export function Links({
             </label>
             <div className="fields">
               <label>
-                Duration
+                <Caption icon={Timer}>Duration</Caption>
                 <Select value={form.length} onChange={(ev) => change({ length: +ev.target.value })}>
                   {[15, 20, 30, 45, 60, 90].map((t) => (
                     <option key={t} value={t}>
@@ -182,7 +226,7 @@ export function Links({
                 </Select>
               </label>
               <label>
-                Buffer each side
+                <Caption icon={Hourglass}>Buffer each side</Caption>
                 <Select value={form.buffer} onChange={(ev) => change({ buffer: +ev.target.value })}>
                   {[0, 5, 10, 15, 20, 30].map((t) => (
                     <option key={t} value={t}>
@@ -194,7 +238,7 @@ export function Links({
             </div>
             <div className="fields">
               <label>
-                Weekdays from
+                <Caption icon={Sun}>Weekdays from</Caption>
                 <input
                   type="time"
                   required
@@ -203,7 +247,7 @@ export function Links({
                 />
               </label>
               <label>
-                Until ({s.zone})
+                <Caption icon={Sunset}>Until ({s.zone})</Caption>
                 <input
                   type="time"
                   required
@@ -212,20 +256,23 @@ export function Links({
                 />
               </label>
             </div>
-            <div className="settingrow row">
-              Single use
-              <span className="space" />
-              <Toggle on={form.once} label="Single use" act={() => change({ once: !form.once })} />
+            <div className="options">
+              <SwitchRow
+                icon={Ticket}
+                label="Single use"
+                hint="Close this link after the first booking."
+              >
+                <Toggle on={form.once} label="Single use" act={() => change({ once: !form.once })} />
+              </SwitchRow>
+              <SwitchRow icon={Radio} label="Accept bookings">
+                <Toggle
+                  on={form.active}
+                  label="Link active"
+                  act={() => change({ active: !form.active })}
+                />
+              </SwitchRow>
             </div>
-            <div className="settingrow row">
-              Active
-              <span className="space" />
-              <Toggle
-                on={form.active}
-                label="Link active"
-                act={() => change({ active: !form.active })}
-              />
-            </div>
+            <LinkPreview s={s} link={form} />
             <small>
               1 hour minimum notice · Half-hour starts · Checks{' '}
               {s.accounts
@@ -249,29 +296,17 @@ export function Links({
       ) : (
         <div className="stack">
           <div className="row linkintro">
-            <p className="sub space">Each link uses one organizer and checks your busy calendars.</p>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => {
-                setForm({
-                  id: uid(),
-                  name: '',
-                  account: 'work',
-                  length: 30,
-                  buffer: 15,
-                  from: 540,
-                  until: 1020,
-                  once: false,
-                  active: true,
-                })
-                setError('')
-              }}
-            >
+            <p className="sub space">
+              {s.links.length
+                ? 'Share a time, check availability or pause bookings.'
+                : 'Start with a meeting type or build your own link.'}
+            </p>
+            <button type="button" className="btn primary" onClick={() => create()}>
               <Plus />
               New link
             </button>
           </div>
+          {!s.links.length && <LinkStarters create={create} />}
           {s.links.map((l) => {
             const a = mainAccount(s, l.account)
             const status = used(l)
@@ -289,9 +324,15 @@ export function Links({
                   <Logo name={a.provider} size={20} />
                 </span>
                 <div className="space column">
-                  <b>{l.name}</b>
+                  <span className="row">
+                    <b>{l.name}</b>
+                    <small className="statuspill">{status}</small>
+                  </span>
                   <small>
-                    {l.length} min · {status} · {a.address}
+                    {l.length} min · {clock(l.from)}–{clock(l.until)} · {a.name}
+                  </small>
+                  <small>
+                    {l.buffer} min buffer · {a.address}
                   </small>
                 </div>
                 <div className="row">
@@ -300,17 +341,36 @@ export function Links({
                     className="link"
                     aria-label={'Availability for ' + l.name}
                     onClick={() => {
-                      pickDay(today)
+                      pickDay(
+                        Array.from({ length: 14 }, (_, n) => today + n).find(
+                          (day) => bookable(s, l, day, at).length,
+                        ) ?? today,
+                      )
                       inspect(l)
                     }}
                   >
                     <SearchCheck size={16} />
                     Check times
                   </button>
+                  {!used(l) && (
+                    <IconButton
+                      label={(l.active ? 'Pause ' : 'Resume ') + l.name}
+                      onClick={() =>
+                        save(l.active ? 'Bookings paused' : 'Bookings resumed', l.name, {
+                          links: s.links.map((item) =>
+                            item.id === l.id ? { ...item, active: !item.active } : item,
+                          ),
+                        })
+                      }
+                    >
+                      {l.active ? <Pause /> : <Play />}
+                    </IconButton>
+                  )}
                   <IconButton label={'Edit ' + l.name} onClick={() => setForm(l)}>
                     <Pencil />
                   </IconButton>
                   <IconButton
+                    disabled={!l.active || used(l)}
                     label={'Copy link for ' + l.name}
                     onClick={async () => {
                       const url = s.capabilities.guest + '/book/' + l.id

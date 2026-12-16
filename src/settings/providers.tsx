@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { ChevronRight, Settings, ArrowLeft } from 'lucide-react'
+import { SwitchRow, Caption } from '../fields.tsx'
+import {
+  ChevronRight,
+  Settings,
+  ArrowLeft,
+  KeyRound,
+  Fingerprint,
+  CornerDownRight,
+  Mail,
+  PenLine,
+} from 'lucide-react'
 import { RemoteProvider, Provider, type Data } from '../../shared/calendar/schema.ts'
 import { Logo, Toggle, IconButton } from '../ui.tsx'
 import { api } from '../api.ts'
@@ -70,11 +80,11 @@ export function Providers({ state, disabled, accept, run }: Props) {
           </a>
         </small>
         <label>
-          Redirect URI
+          <Caption icon={CornerDownRight}>Redirect URI</Caption>
           <input readOnly value={redirect} onFocus={(e) => e.target.select()} />
         </label>
         <label>
-          Client ID
+          <Caption icon={Fingerprint}>Client ID</Caption>
           <input
             name="clientId"
             required
@@ -85,7 +95,7 @@ export function Providers({ state, disabled, accept, run }: Props) {
           />
         </label>
         <label>
-          Client secret
+          <Caption icon={KeyRound}>Client secret</Caption>
           <input
             name="clientSecret"
             required
@@ -142,7 +152,7 @@ export function Providers({ state, disabled, accept, run }: Props) {
             <button
               type="button"
               aria-label={(configured ? 'Connect ' : 'Set up ') + provider.name}
-              className="btn quiet space"
+              className="provideroption row space"
               disabled={disabled}
               onClick={() => {
                 if (!configured) return select(id)
@@ -152,9 +162,14 @@ export function Providers({ state, disabled, accept, run }: Props) {
                 })
               }}
             >
-              <Logo name={id} />
-              {configured ? 'Connect ' : 'Set up '}
-              {provider.name}
+              <Logo name={id} size={24} />
+              <span className="column space">
+                <b>{provider.name}</b>
+                <small>
+                  {id === Provider.Google ? 'Google Calendar and Gmail' : 'Outlook calendar and mail'}
+                </small>
+              </span>
+              <span>{configured ? 'Connect' : 'Set up'}</span>
               <ChevronRight size={14} />
             </button>
             {configured && !state.capabilities.managed.includes(id) && (
@@ -169,13 +184,17 @@ export function Providers({ state, disabled, accept, run }: Props) {
           </div>
         )
       })}
-      <div className="settingrow row">
-        <span className="space">Starred Gmail or flagged Outlook mail</span>
-        <Toggle label="Include inbox" on={mail} act={() => setMail(!mail)} />
-      </div>
-      <div className="settingrow row">
-        <span className="space">Allow calendar writes</span>
-        <Toggle label="Allow calendar writes" on={write} act={() => setWrite(!write)} />
+      <div className="options">
+        <SwitchRow icon={Mail} label="Include inbox" hint="Read starred Gmail or flagged Outlook mail.">
+          <Toggle label="Include inbox" on={mail} act={() => setMail(!mail)} />
+        </SwitchRow>
+        <SwitchRow
+          icon={PenLine}
+          label="Allow calendar writes"
+          hint="Publish Daymark events and selected Busy copies."
+        >
+          <Toggle label="Allow calendar writes" on={write} act={() => setWrite(!write)} />
+        </SwitchRow>
       </div>
       {write && (
         <small>
