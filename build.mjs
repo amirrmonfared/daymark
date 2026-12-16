@@ -59,8 +59,20 @@ const notices =
   ]
     .map((path) => read('node_modules/' + path))
     .join('\n')
+const favicon = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="#595bfa">' +
+    Array.from(
+      { length: 10 },
+      (_, i) =>
+        '<path transform="rotate(' +
+        (i * 36 - 21) +
+        ' 18 18)" d="M17 1.6 Q20 .8 22.9 2.45 L21.65 10.1 16.8 13.1Z"/>',
+    ).join('') +
+    '</svg>',
+).toString('base64')
 const page = `<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,${favicon}">
 <meta name="theme-color" content="#f7f8fb"><title>Daymark · Calendar</title>
 <style>@font-face{font-family:Inter;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:100 900;font-display:swap}
 ${read('src/style.css')}</style></head>

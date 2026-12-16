@@ -25,6 +25,8 @@ npx playwright install webkit
 npm run test:ui
 ```
 
+Linux CI runs the same suite in WebKit and Chromium under Xvfb. To run the Chromium variant locally, install the Playwright Chromium runtime and use `DAYMARK_BROWSER=chromium npm run test:ui`.
+
 Tests use temporary databases and synthetic events. Provider tests use stubbed HTTP responses. The interface suite runs against real local listeners and exercises desktop and mobile layouts, booking, proposals, apply and undo. Use `DAYMARK_SCREENSHOTS=yes npm run test:ui` to generate additional preview images under `test-results/`.
 
 ## Pull requests

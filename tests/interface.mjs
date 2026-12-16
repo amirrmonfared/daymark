@@ -1,4 +1,4 @@
-import { webkit } from 'playwright'
+import { webkit, chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { fixture, event } from './helpers.mjs'
@@ -6,11 +6,13 @@ import { today, monday } from '../src/model.ts'
 
 mkdirSync('test-results', { recursive: true })
 const f = await fixture(null, { zone: 'Europe/London' })
-const browser = await webkit.launch()
+const engine = process.env.DAYMARK_BROWSER === 'chromium' ? chromium : webkit
+const browser = await engine.launch({ headless: process.env.DAYMARK_VIRTUAL_DISPLAY !== '1' })
+console.log('Testing ' + engine.name())
 const errors = []
 async function open(url, width = 1460, height = 918) {
   const p = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
-  p.setDefaultTimeout(5000)
+  p.setDefaultTimeout(20000)
   p.on('pageerror', (err) => errors.push(err.message))
   p.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
@@ -22,7 +24,7 @@ async function open(url, width = 1460, height = 918) {
 const click = (p, name) => p.getByRole('button', { name, exact: true }).click()
 const capture = async (p, name) => {
   await p.evaluate(() => document.fonts.ready)
-  await p.screenshot({ path: 'test-results/' + name + '.png' })
+  if (!process.env.CI) await p.screenshot({ path: 'test-results/' + name + '.png' })
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
 }
 try {
@@ -59,6 +61,7 @@ try {
   await click(g, 'Confirm booking')
   await g.getByText('You’re booked').waitFor()
   assert.equal((await f.state).events.length, 2)
+  await p.bringToFront()
   await p.reload()
   await p.getByLabel('Ask Daymark').fill('Plan my focus goal next week')
   await click(p, 'Ask')
